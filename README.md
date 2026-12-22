@@ -4,7 +4,7 @@ A small Windows desktop app for running local AI models and keeping an eye on th
 llama.cpp and Ollama models with one click, shows where your VRAM and RAM go, logs every request, follows your Claude Code
 and Codex usage, and watches temperatures, fans and drives. Everything stays on your PC.
 
-<!-- Screenshot to add: docs/screenshots/models.png, the Models tab with made-up profiles and demo readings. -->
+![The Models tab: launch profiles on the left, live VRAM and RAM on the right](docs/screenshots/models.png)
 
 ## What it does
 - **Models**: every model it finds on the PC (Ollama, the Hugging Face and llama.cpp caches, usual `.gguf` folders)
@@ -24,9 +24,11 @@ and Codex usage, and watches temperatures, fans and drives. Everything stays on 
 - **Alerts**: GPU, CPU, RAM, drive and board heat, a stopped fan, drive health, and the agent alerts above, as popups or
   Windows notifications.
 
-<!-- Screenshot to add: docs/screenshots/hardware.png, Hardware > Overview with demo readings. -->
+![The Hardware tab's Overview: processor, memory, graphics, drives and network with mini charts](docs/screenshots/hardware.png)
 
-<!-- Screenshot to add: docs/screenshots/traffic.png, the Traffic tab with made-up requests. -->
+![The Traffic tab: one row per model request with tokens, speed, time and result](docs/screenshots/traffic.png)
+
+*The screenshots show made-up demo data.*
 
 ## Needs
 - Windows 11 (built and tested there; Windows 10 may work but is untested).
