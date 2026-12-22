@@ -1,0 +1,8 @@
+chat-profile/
+webview2-data/
+hub-settings.json.bak
+logs/
+__pycache__/
+assets/
+hub-settings.json
+profiles.json
