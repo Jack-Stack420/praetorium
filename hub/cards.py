@@ -17,6 +17,12 @@ def fmt(mb):
     return f"{mb / 1024:.1f} GB" if mb >= 10240 else f"{mb / 1024:.2f} GB"
 
 
+def ram_limit(mb):
+    """The label of a chart's RAM line. The total is what Windows can use, a little under the sticks' size
+    (the firmware keeps some); the installed size is on the Memory and Specs pages."""
+    return f"{fmt(mb)} usable" if mb else ""
+
+
 def _clock(t):
     return dt.datetime.fromtimestamp(t).strftime("%H:%M")
 

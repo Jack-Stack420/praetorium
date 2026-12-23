@@ -452,6 +452,26 @@ SCREENS = [{"name": "Demo Monitor A", "width": 2560, "height": 1440, "hz": 144, 
 GPU_DETAIL = {"name": "Demo Graphics 8GB", "vram": 8 * GB, "driver": "600.10", "pcie_max": (4, 16)}
 
 
+class RamTotal(unittest.TestCase):
+    def test_both_readers_give_windows_total(self):
+        import psutil
+        from hub.winperf import WindowsSource
+
+        class Status(ctypes.Structure):  # MEMORYSTATUSEX
+            _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [
+                (f"size{i}", ctypes.c_ulonglong) for i in range(7)]
+        status = Status()
+        status.length = ctypes.sizeof(status)
+        self.assertTrue(ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)))
+        self.assertEqual(WindowsSource.performance(None)["total"], status.size0)  # the Hardware tab
+        self.assertEqual(psutil.virtual_memory().total, status.size0)  # the Models tab
+
+    def test_chart_label(self):
+        self.assertEqual(cards.ram_limit(15.75 * 1024), "15.8 GB usable")
+        self.assertEqual(cards.ram_limit(0), "")
+        self.assertEqual(cards.ram_limit(None), "")
+
+
 class Specs(unittest.TestCase):
     def test_text(self):
         text = specs.text(specs.sections(SPEC, FIXED, CORES, GPU_DETAIL, SCREENS))

@@ -170,4 +170,4 @@ class MemoryTab(SubTab):
     def draw(self):
         points, window, now = self.chart_args()
         total = points[-1].get("ram_total")
-        self.chart.update_data(points, window, now, total, f"{fmt(total)} installed" if total else "")
+        self.chart.update_data(points, window, now, total, cards.ram_limit(total))

@@ -143,4 +143,4 @@ class MonitorPane(ChartControls, Pane):
         now, interval = d["points"][-1]["t"], self.app.monitor.interval
         V, R = d["vram_total"], d["ram_total"]
         self.c_gpu.update_data(d["points"], self.window, now, V, f"{fmt(V)} VRAM limit", interval)
-        self.c_ram.update_data(d["points"], self.window, now, R, f"{fmt(R)} installed", interval)
+        self.c_ram.update_data(d["points"], self.window, now, R, cards.ram_limit(R), interval)
