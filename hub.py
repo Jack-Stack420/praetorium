@@ -10,12 +10,13 @@ Add  | Out-Host  in PowerShell to see what it prints. Its --selftest also checks
 """
 import sys
 
-from hub.app import run
-
 
 def main(argv):
     if sys.stdout is not None and hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
+    from hub import bringover
+    if not bringover.settle(argv):  # before anything else is loaded: it sets where the data is
+        return 0
     words = [a for a in argv if a not in ("--cleanup", "--history", "--library")]
     if "--shortcut" in argv:
         from hub import shortcut
@@ -30,6 +31,7 @@ def main(argv):
         from hub import library
         print(library.listing(library.scan()))
     else:
+        from hub.app import run
         return run(selftest="--selftest" in argv, hidden="--tray" in argv)
 
 

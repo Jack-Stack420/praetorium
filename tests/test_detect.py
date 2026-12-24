@@ -29,7 +29,7 @@ from hub.profiles import Profile, ProfileStore, llama_command  # noqa: E402
 from hub.views import profiles as profiles_view  # noqa: E402
 
 ollama.PORT = 1  # the real one is never reached
-REAL_SCAN = library.scan
+REAL_SCAN, REAL_LOOK = library.scan, library.quick_look
 GEMMA = "org/gemma-GGUF:Q4_K_M"
 
 
@@ -87,7 +87,7 @@ class OnThisPC(unittest.TestCase):
         self.home = tempfile.mkdtemp(dir=TOP)
         self.tags, self.looks = [], 0
         self.path = os.path.join(self.home, "profiles.json")
-        for name, value in (("scan", self.scan), ("ollama_tags", self.ask)):
+        for name, value in (("scan", self.scan), ("quick_look", self.quick_look)):
             patch = mock.patch.object(library, name, value)
             patch.start()
             self.addCleanup(patch.stop)
@@ -102,6 +102,9 @@ class OnThisPC(unittest.TestCase):
             return REAL_SCAN(**look)
         self.looks += 1
         return REAL_SCAN({"USERPROFILE": self.home}, self.home, self.ask, lambda: [], lambda: [])
+
+    def quick_look(self, files=True):
+        return REAL_LOOK(files, {"USERPROFILE": self.home}, self.home, self.ask)
 
     def put(self, *parts):
         path = os.path.join(self.home, *parts)
@@ -224,7 +227,7 @@ class Launch(OnThisPC):
 
     def test_ollama_started_later(self):
         self.tags = None
-        with mock.patch.object(core_module, "OLLAMA_EVERY", 0.0):
+        with mock.patch.object(core_module, "LOOK_EVERY", 0.0):
             core = self.launch()
             self.pump(core, lambda: core._looking)
             self.pump(core, lambda: not core._looking)
@@ -236,6 +239,56 @@ class Launch(OnThisPC):
         self.tags = None  # closed again: its models are still on the PC
         core.models_found(library.scan())
         self.assertEqual(self.names(core), ["llama3 (Ollama)"])
+
+    def one_look(self, core):
+        """The next look the open window makes by itself, start to finish."""
+        core._look_due = 0.0
+        self.pump(core, lambda: core._looking)
+        self.pump(core, lambda: not core._looking)
+
+    def test_models_added_and_removed_while_the_window_is_open(self):
+        with mock.patch.object(core_module, "SETTLE", 0.0):
+            core = self.launch()
+            self.one_look(core)
+            self.assertEqual((self.looks, core.ui.changes), (1, 1))  # nothing new: no full look, no redraw
+            path = self.put("Downloads", "new-Q4_0.gguf")
+            self.one_look(core)
+            self.assertEqual(self.names(core), ["new-Q4_0"])
+            self.tags = ["llama3:latest"]
+            self.one_look(core)
+            self.assertEqual(self.names(core), ["llama3 (Ollama)", "new-Q4_0"])
+            os.remove(path)
+            self.one_look(core)
+            self.assertEqual(self.names(core), ["llama3 (Ollama)"])
+            looks, self.tags = self.looks, None  # Ollama closed: its models are still on the PC
+            self.one_look(core)
+            self.assertEqual((self.names(core), self.looks), (["llama3 (Ollama)"], looks))
+
+    def test_a_file_still_being_copied_waits(self):
+        core = self.launch()
+        path = self.put("Downloads", "new-Q4_0.gguf")
+
+        def grow(seconds):
+            with open(path, "ab") as f:
+                f.write(b"x")
+
+        with mock.patch.object(core_module.time, "sleep", grow):
+            core._look_due = 0.0
+            core.pump_models()
+            while core._looks.empty():
+                pass
+            core.pump_models()
+        self.assertEqual((self.names(core), self.looks), ([], 1))
+        with mock.patch.object(core_module, "SETTLE", 0.0):
+            self.one_look(core)
+        self.assertEqual(self.names(core), ["new-Q4_0"])
+
+    def test_no_looks_at_the_drives_while_hidden(self):
+        core = self.launch()
+        with mock.patch.object(core.ui, "is_hidden", return_value=True):
+            core._look_due = 0.0
+            core.pump_models()
+            self.assertFalse(core._looking)
 
     def test_a_look_asked_for_during_another_is_not_lost(self):
         core = self.launch()

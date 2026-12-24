@@ -113,8 +113,11 @@ class HardwareMonitor:
         self._top_due = self._slow_due = 0.0
         self._volumes = None
         self._pagefile = 0
-        self.csv = DailyCsv(log_dir, "hardware", CSV_COLUMNS)
-        self.sensor_csv = DailyCsv(log_dir, "sensors", SENSOR_CSV_COLUMNS, flush_every=1)
+        disks = range(LOGGED_DISKS)
+        self.csv = DailyCsv(log_dir, "hardware", CSV_COLUMNS, highs={
+            "cpu_pct": 0, "ram_used_mb": 50, **{f"disk{i}_busy_pct": 0 for i in disks}})
+        self.sensor_csv = DailyCsv(log_dir, "sensors", SENSOR_CSV_COLUMNS, flush_every=1, highs=dict.fromkeys(
+            ["cpu_package_c", "cpu_hottest_core_c", "ram_stick_c", "board_c", *(f"disk{i}_c" for i in disks)], 0))
         self._quit = threading.Event()
         self._thread = None
 

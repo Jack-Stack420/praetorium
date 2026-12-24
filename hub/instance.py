@@ -1,4 +1,4 @@
-"""Only one Hub per folder: a second launch brings the first one forward and exits."""
+"""Only one Hub per data folder (from the source: per project folder): a second launch brings the first one forward and exits."""
 import ctypes
 import threading
 import time
@@ -11,9 +11,9 @@ import win32gui
 import win32process
 import winerror
 
-from .profiles import ROOT
+from .where import HOME
 
-_KEY = f"{zlib.crc32(ROOT.lower().encode()):08x}"
+_KEY = f"{zlib.crc32(HOME.lower().encode()):08x}"
 MUTEX_NAME = f"Praetorium-{_KEY}"
 TRAY_CLASS = f"PraetoriumTray-{_KEY}"  # the running Hub's hidden tray window
 WM_SHOW_HUB = win32con.WM_APP + 2
@@ -28,6 +28,15 @@ def acquire():
         win32api.CloseHandle(handle)
         return None
     return handle
+
+
+def running():
+    """True if a Hub is running."""
+    handle = acquire()
+    if handle is None:
+        return True
+    win32api.CloseHandle(handle)
+    return False
 
 
 def claim(wait=10.0):

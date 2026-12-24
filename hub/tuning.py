@@ -75,12 +75,18 @@ def log_speeds(path):
         for n, ms in tasks.values():
             totals[key][0] += n
             totals[key][1] += ms
-    speeds = {key: round(n * 1000 / ms, 1)
-              for key, (n, ms) in (("write_tps", totals["eval"]), ("read_tps", totals["prompt eval"]))
-              if n and ms}
-    if "read_tps" in speeds:
-        speeds["read_tokens"] = totals["prompt eval"][0]
-    return speeds
+    (read, read_ms), (written, write_ms) = totals["prompt eval"], totals["eval"]
+    return speeds(read, read_ms / 1000, written, write_ms / 1000)
+
+
+def speeds(read, read_s, written, write_s):
+    """A tuning entry's speeds from the tokens read and written and the seconds each took."""
+    out = {}
+    if written and write_s:
+        out["write_tps"] = round(written / write_s, 1)
+    if read and read_s:
+        out["read_tps"], out["read_tokens"] = round(read / read_s, 1), read
+    return out
 
 
 def stamp_seconds(stamp):

@@ -5,7 +5,7 @@ llama.cpp and Ollama models with one click, shows where your VRAM and RAM go, lo
 and Codex usage, and watches temperatures, fans and drives. Everything stays on your PC.
 
 ## Install
-1. Download **`Praetorium-0.9.0-windows.zip`** from the
+1. Download **`Praetorium-0.9.1-windows.zip`** from the
    **[Releases page](https://github.com/Jack-Stack420/praetorium/releases/latest)**.
 2. Right-click the zip > **Extract All** > **Extract**.
 3. In the folder that opens, double-click **`Praetorium.exe`**. Done: no Python, no installer.
@@ -24,7 +24,8 @@ say Yes when Windows asks. [What that does](#optional-temperatures-fans-and-driv
 
 ## What it does
 - **Models**: every model it finds on the PC (Ollama, the Hugging Face and llama.cpp caches, usual `.gguf` folders)
-  becomes a launch profile. Start, Stop and Open chat; one model at a time. A live memory monitor shows VRAM, shared GPU
+  becomes a launch profile; one you add while the window is open is listed within about half a minute. Start, Stop and
+  Open chat; one model at a time. A live memory monitor shows VRAM, shared GPU
   memory and RAM, what the VRAM is used for (weights, context, working buffers), and warns when a model spills out of VRAM.
   Each run's peak memory and speed are saved with its profile.
 - **Library**: the models on disk with their sizes and which profiles use them. Delete sends cached files to the Recycle
@@ -52,13 +53,21 @@ say Yes when Windows asks. [What that does](#optional-temperatures-fans-and-driv
 - **Desktop icon and Start with Windows**: the gear button at the top right, then the buttons at the bottom. If you move the
   folder later, press them again.
 - **Quitting**: closing the window hides it to the tray (beside the clock); quit from the tray icon's menu.
-- **Updating**: quit Praetorium, extract the new version into a new folder and copy your old `data` folder into it.
+- **Updating**: quit Praetorium, extract the new version and start it. Your settings and history are kept apart from the program,
+  so there is nothing to copy. Extracting over the old folder (say yes to replacing the files) keeps your desktop icon right;
+  with a new folder, press the **Desktop shortcut** and **Start with Windows** buttons again and delete the old folder.
+- **Updating from 0.9.0**, which kept them in a `data` folder beside `Praetorium.exe`: the first start of the new version copies
+  that folder to the new place and checks the copy. If you extracted into a new folder, it looks for the old one (what your desktop
+  icon opens, the folders next to the new one, `%LOCALAPPDATA%\Programs\Praetorium`) and asks first. Not found? Quit, put a copy of
+  your old `data` folder beside the new `Praetorium.exe` and start it: it asks whether to use that one. The old folder is never
+  changed or deleted; once you see your history in the new version you can delete it.
 - **Smart App Control** (Windows 11), if it is on, may block programs that aren't code signed, with no "Run anyway". Then run
   Praetorium from the source (below).
-- **Checking the download**: `Get-FileHash .\Praetorium-0.9.0-windows.zip` in PowerShell shows the SHA256, which should match
+- **Checking the download**: `Get-FileHash .\Praetorium-0.9.1-windows.zip` in PowerShell shows the SHA256, which should match
   the release page.
-- **Uninstalling**: turn **Start with Windows** off, quit, and delete the folder (your settings are in its `data` folder) and the
-  desktop icon. If you set up the sensors, first remove the reader (see below).
+- **Uninstalling**: turn **Start with Windows** off, quit, and delete the program's folder, the desktop icon, and
+  `%LOCALAPPDATA%\Praetorium` (your settings and history: keep it if you may come back; paste that into Explorer's address bar to
+  get there). If you set up the sensors, first remove the reader (see below).
 
 ## Needs
 - Windows 11 (built and tested there; Windows 10 may work but is untested).
@@ -107,10 +116,12 @@ or double-click `Start Praetorium.bat` (no console window).
 `Praetorium.exe` takes the same words; in PowerShell, `.\Praetorium.exe --selftest | Out-Host` shows what it prints.
 
 ## Where it keeps things
-In the `data` folder beside `Praetorium.exe` (in `%LOCALAPPDATA%\Praetorium` if that folder can't be written to), or next to
-`hub.py` when run from the source: `hub-settings.json` (alert limits and switches), `profiles.json` (your profile settings, made when you
-first save one) and `logs\` (one CSV a day per kind of reading, request and agent logs, llama-server logs). The logs
-grow by some 20 to 60 MB a day if Praetorium always runs. Old daily logs are cleaned up only after you allow it once: gear button > **Clean up old logs…** says how many files would
+In `%LOCALAPPDATA%\Praetorium`, the same place for every version of `Praetorium.exe`, or next to `hub.py` when run from the source:
+`hub-settings.json` (alert limits and switches), `profiles.json` (your profile settings, made when you
+first save one) and `logs\` (one CSV a day per kind of reading, request and agent logs, llama-server logs). While a model
+runs, the logs get every reading, one a second; otherwise one every 10 seconds, plus every new high of the day. That is about 6 MB
+for a day without a model, sensors on, and some 2.5 MB for each hour with one (up to 0.9.0: about 60 MB a day). Charts and alerts always
+use every reading. Old daily logs are cleaned up only after you allow it once: gear button > **Clean up old logs…** says how many files would
 go and how much space that frees, and asks first. After a yes, Praetorium keeps the last 14 days by itself (`log_keep_days` in
 `hub-settings.json`; `log_cleanup_ok` set to `false` there stops it). The History tab keeps its summary of every day. To see the list
 of files: `.\Praetorium.exe --cleanup | Out-Host` in PowerShell (from the source: `python -m hub.cleanup`). None of it leaves your PC;
@@ -128,18 +139,18 @@ python tests\test_detect.py
 python tests\test_everyday.py
 python tests\test_history.py
 python tests\test_library.py
+python tests\test_logs.py
 python tests\test_mini.py
+python tests\test_olddata.py
 python tests\test_package.py
 python tests\test_specs.py
+python tests\test_traffic.py
 ```
 `python tests\golden.py OUT.txt [--against OLD.txt]` records (and compares) everything the window shows, copies and logs,
 from fake data.
 
 `python tools\build-exe.py` builds the Windows download with `Praetorium.exe` (PyInstaller) from the last commit; the top of that
 file says how to set it up once.
-
-`llm_monitor.py` (with `Start LLM Monitor.bat`) is the older stand-alone memory monitor in a browser window; `--demo`
-shows it with made-up data.
 
 ## Licence
 MIT, see `LICENSE`. What is packed into the Windows download, and the programs Praetorium works with, are listed in `THIRD-PARTY-NOTICES.md`.

@@ -138,6 +138,11 @@ def askstart(title, text, parent):
     return _show(title, text, parent, "warning", [("Cancel", False), ("Start", True)], False)
 
 
+def askswap(title, text, parent):
+    """True only for "Use the old folder": Keep is the default, and what Enter and Esc press."""
+    return _show(title, text, parent, "question", [("Keep today's", False), ("Use the old folder", True)], False)
+
+
 def askcopy(title, text, parent):
     """A refusal with a command: True for "Copy command". Close is the default."""
     return _show(title, text, parent, "warning", [("Close", False), ("Copy command", True)], False)

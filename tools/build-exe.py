@@ -66,7 +66,9 @@ TO RUN AI MODELS you also need Ollama (https://ollama.com) or llama.cpp, and a m
 TEMPERATURES, FANS, DRIVE HEALTH (optional)
   Hardware tab > "Sensors: off" > "Set up...", then say Yes when Windows asks.
 
-UPDATE     Quit Praetorium, extract the new version into a new folder and copy your "data" folder into it.
+UPDATE     Quit Praetorium, extract the new version (into a new folder or over the old one) and start it. Your settings and
+           logs are kept in %LOCALAPPDATA%\\Praetorium. Up to 0.9.0 they were in a "data" folder beside Praetorium.exe:
+           it is copied there at the first start, or you are asked. Not asked? Put that folder beside this Praetorium.exe.
 UNINSTALL  See README.md (any text editor opens it).
 """
 
@@ -251,6 +253,9 @@ def selftest(path, folder):
         z.extractall(folder)
     system = os.environ["SystemRoot"]
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("PYTHON", "VIRTUAL_ENV", "TCL", "TK_"))}
+    # its data goes to a temporary folder in a self-test; this one makes sure it can't come near this PC's
+    env["LOCALAPPDATA"] = os.path.join(folder, "localappdata")
+    os.makedirs(env["LOCALAPPDATA"])
     env["PATH"] = f"{system}\\System32;{system};{system}\\System32\\WindowsPowerShell\\v1.0"
     done = subprocess.run([os.path.join(folder, "Praetorium.exe"), "--selftest"], env=env, cwd=folder, capture_output=True,
                           text=True, encoding="utf-8", errors="replace", timeout=120)

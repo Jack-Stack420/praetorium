@@ -21,7 +21,7 @@ import time
 import psutil
 
 from . import ollama, usage
-from .callers import CallerTracker
+from .callers import SLACK, CallerTracker
 from .sampler import LOG_DIR
 from .tuning import CACHED, GENERATED, PROGRESS, STAMP, TASK, TIMING, stamp_seconds
 
@@ -81,6 +81,7 @@ class SlotParser:
                 row["cached"] = int(m[1])
         elif m := TIMING.search(line):
             count, ms = int(m[4]), float(m[3])
+            row["busy"] = row.get("busy", 0.0) + ms / 1000
             speed = round(count * 1000 / ms, 1) if ms else None
             if m[2] == "eval":
                 row["reply"], row["write_tps"], row["timed"] = count, speed, True
@@ -131,6 +132,7 @@ class LlamaLogParser:
         self.last = anchor
 
     def _label(self, row):
+        row.pop("busy", None)  # only Ollama's [GIN] lines are checked against it
         row.update(server="llama.cpp", model=self.model, model_id=self.model_id)
         return row
 
@@ -175,7 +177,7 @@ class OllamaLogParser:
             self.slots.active[task].update(server="Ollama", model_id=self.blob)
         if row:
             gin = row.pop("gin", None)
-            if gin:
+            if gin and not self._stale(gin, now) and self._fits(row, gin[1], None):
                 return [self._finish(row, *gin)]
             self.done.append((row, now))
         return []
@@ -186,10 +188,12 @@ class OllamaLogParser:
             return []
         status, duration = int(m[2]), gin_seconds(m[3])
         end = now or dt.datetime.strptime(m[1], "%Y/%m/%d - %H:%M:%S").timestamp()
-        if self.done:
-            return [self._finish(self.done.pop(0)[0], status, duration, end)]
+        for i, (row, released) in enumerate(self.done):
+            if self._fits(row, duration, released):
+                del self.done[i]
+                return [self._finish(row, status, duration, end)]
         for row in self.slots.active.values():  # e.g. the client gave up before the runner stopped
-            if "gin" not in row:
+            if ("gin" not in row or self._stale(row["gin"], now)) and self._fits(row, duration, now):
                 row["gin"] = (status, duration, end)
                 return []
         # no tokens: a load / unload ping (skipped), an embedding, or a request that failed
@@ -198,6 +202,23 @@ class OllamaLogParser:
             row = new_row(server="Ollama", model_id=self.blob, status="ok")
             return [self._finish(row, status, duration, end)]
         return []
+
+    # Other calls (the empty request `ollama run` opens with) get a [GIN] line while a request is running.
+    @staticmethod
+    def _fits(row, duration, until):
+        """Can a call that took `duration` be this request, which ran until then? Never one that was shorter:
+        than the reading and writing the runner timed (exact, but only known at its end), or than it was seen
+        running (give or take a poll)."""
+        if duration < 0.99 * row.get("busy", 0.0) - 0.01:  # [GIN] rounds
+            return False
+        return row["start"] is None or until is None or duration >= until - row["start"] - SLACK
+
+    @staticmethod
+    def _stale(gin, now):
+        """A call that went well ends when the runner is done, so one that ended earlier was another call.
+        (One the client gave up on, 499, can end well before the runner stops.)"""
+        status, _, end = gin
+        return status == 200 and now is not None and now - end > SLACK
 
     @staticmethod
     def _finish(row, status, duration, end):
@@ -314,6 +335,7 @@ class TrafficMonitor:
         self.running = []
         # of every request that has ended since the Hub opened (`rows` only keeps the newest)
         self._requests, self._cancelled, self._programs, self._write_tps = 0, 0, set(), None
+        self._tallies = {}  # Ollama model -> [tokens read, seconds, tokens written, seconds]
         self.llama_log = None
         self.log_path, self.log_error = "", None
         self.lock = threading.Lock()
@@ -356,6 +378,7 @@ class TrafficMonitor:
             self._name(row)
             running.append(row)
         for row in finished:
+            row.pop("busy", None)
             if row["server"] == "Ollama":
                 self._name(row)
             row["program"] = self._caller(row, row["end"])
@@ -378,6 +401,26 @@ class TrafficMonitor:
             self._programs.update(row["program"].split(" + "))
         if row["write_tps"] is not None:
             self._write_tps = row["write_tps"]
+        if row["server"] == "Ollama" and row["model_id"]:
+            self._tally(self._tallies.setdefault(ollama.norm(row["model_id"]), [0, 0.0, 0, 0.0]), row)
+
+    @staticmethod
+    def _tally(tally, row):
+        for i, tokens, tps in ((0, row["read"], row["read_tps"]), (2, row["reply"], row["write_tps"])):
+            if tokens and tps:
+                tally[i] += tokens
+                tally[i + 1] += tokens / tps
+
+    def tally(self, model, running=False):
+        """[tokens read, seconds, tokens written, seconds] of an Ollama model's requests since the Hub opened;
+        with `running`, also of those not finished yet, as far as they got."""
+        name = ollama.norm(model)
+        with self.lock:
+            tally = list(self._tallies.get(name, (0, 0.0, 0, 0.0)))
+            for row in self.running if running else ():
+                if row["server"] == "Ollama" and row["model_id"] and ollama.norm(row["model_id"]) == name:
+                    self._tally(tally, row)
+        return tally
 
     def _caller(self, row, end):
         return self.callers.callers(self._ports[row["server"]], row["start"], end)

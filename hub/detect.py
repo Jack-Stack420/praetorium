@@ -10,7 +10,7 @@ from .profiles import ROOT, llama_command
 
 NONE_TITLE = "No models found"
 NONE_TEXT = ("Praetorium looked for models in Ollama, the Hugging Face and llama.cpp caches and the usual model "
-             "folders. Put a model there and it is listed the next time Praetorium opens.")
+             "folders. Put a model there and it is listed here within half a minute.")
 NEEDS_TEXT = ("Praetorium is working. To run AI models it needs one of two free programs, and neither is on this PC yet:\n\n"
               "1. Ollama (the easier one): install it from ollama.com and get a model in it.\n\n"
               "2. llama.cpp: open PowerShell and run\nwinget install llama.cpp\nthen put a .gguf model file in your "

@@ -225,7 +225,7 @@ class GpuMonitor:
         self.device = None
         self.detail = {}  # Nvml.details(), plus "link" and "fan_speeds" (see data())
         self._link_due = 0.0
-        self.csv = DailyCsv(log_dir, "gpu", CSV_COLUMNS)
+        self.csv = DailyCsv(log_dir, "gpu", CSV_COLUMNS, highs={"temp_c": 0, "util_pct": 0})
         self._retry_at = 0.0
         self._quit = threading.Event()
         self._thread = None

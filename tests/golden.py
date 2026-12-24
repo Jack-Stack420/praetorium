@@ -352,7 +352,7 @@ class FakeAgents(AgentMonitor):
 # ---- fake model folders and Ollama list for the Library tab
 MODELS_HOME = os.path.join(WORK, "models-home")
 MODELS_CASE = ["full"]  # "errors": Ollama is off; "no models": nothing on the PC
-_scan = library.scan
+_scan, _look = library.scan, library.quick_look
 
 
 def fake_models():
@@ -379,8 +379,15 @@ def fake_scan():
                  loaded=lambda: ["hub-deepsk01:latest"], servers=lambda: [])
 
 
+def fake_look(files=True):
+    if MODELS_CASE[0] == "no models":
+        home = os.path.join(WORK, "empty-home")
+        return _look(files, {"USERPROFILE": home}, home, lambda: [])
+    return _look(files, {"USERPROFILE": MODELS_HOME}, MODELS_HOME, fake_tags)
+
+
 library.scan = fake_scan
-library.ollama_tags = fake_tags  # the core asks it whether Ollama runs by now
+library.quick_look = fake_look  # the core compares it with the last scan every so often
 
 # what profiles.json holds: made up, like the models above
 SAVED = [
@@ -549,7 +556,8 @@ def dump(widget):
         out["rows"] = [[str(v) for v in widget.item(i, "values")] + [str(widget.item(i, "tags"))]
                        for i in widget.get_children()]
     if hasattr(widget, "state") and out["class"].startswith("T") and out["class"] != "Toplevel":
-        out["ttk_state"] = [str(s) for s in widget.state()]
+        # without what only says where the mouse pointer happens to be
+        out["ttk_state"] = [str(s) for s in widget.state() if str(s) not in ("hover", "active")]
     if out["class"] == "TNotebook":
         out["tabs"] = [widget.tab(t, "text") for t in widget.tabs()]
     out["children"] = [dump(c) for c in widget.winfo_children() if not isinstance(c, tk.Toplevel)]

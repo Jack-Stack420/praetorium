@@ -29,7 +29,8 @@ from .traffic import TrafficMonitor
 from .tuning import OVERFLOW_MB
 from .usage import UsagePoller
 
-OLLAMA_EVERY = 15.0  # seconds between asking whether Ollama runs, while it doesn't
+LOOK_EVERY = 15.0  # seconds between quick looks for new or removed models
+SETTLE = 1.0  # a model file must keep its size this long: one still being copied waits for the next look
 QUIT_TITLE = "Model still running"
 RUNNING_TITLE = "Profile is running"
 RUNNING_TEXT = "Stop this profile before deleting it."
@@ -101,10 +102,10 @@ class HubCore:
         self.store = store or ProfileStore()
         self.found = None  # the last library.scan()
         self._ollama_known = None  # the models Ollama last listed, kept while it doesn't answer
-        self._looks = queue.Queue()  # what the threads of look_for_models() and _ask_ollama() found
+        self._looks = queue.Queue()  # what the threads of look_for_models() and _check() found
         self._looking = False  # one of them runs
         self._look_again = False
-        self._ollama_due = 0.0
+        self._look_due = 0.0
         self.derived = DerivedJobs()
         self.runner = runner or Runner()
         self.monitor = monitor or Monitor()
@@ -118,6 +119,8 @@ class HubCore:
         self.gpu.start()
         self.traffic = traffic or TrafficMonitor(self._llama_run, self._ollama_label)
         self.traffic.start()
+        if hasattr(self.traffic, "tally"):
+            self.runner.ollama_tally = self.traffic.tally
         self.agents = agents or AgentMonitor(settings=self.settings)
         self.agents.start()
         self.hardware = hardware or HardwareMonitor(sensors=SensorSwitch())
@@ -126,6 +129,10 @@ class HubCore:
         self.sensors = getattr(self.hardware, "sensors", None)  # the Hardware tab's switch
         if self.sensors:
             self.sensors.begin(self.settings["sensors"])
+        for owner, name in ((self.monitor, "csv"), (self.gpu, "csv"), (self.hardware, "csv"), (self.hardware, "sensor_csv")):
+            log = getattr(owner, name, None)
+            if log is not None:
+                log.detailed = self.model_running
         self.hardware.start()
         # old raw logs, once a day, only after the user confirmed the first clean-up (cleanup.py)
         self.cleaner = cleanup.Cleaner(settings_source=lambda: settings.load(self.settings_path))
@@ -142,6 +149,11 @@ class HubCore:
         self._mini_told = False  # the hotkey problem was told once
         self._closed = False
 
+    def model_running(self):
+        """Whether the logs get every reading (dailycsv.py): a model runs or starts, here or in another
+        program; also when that isn't known."""
+        return self.runner.state != IDLE or getattr(self.monitor, "model_running", None) is not False
+
     def start_tray(self):
         tray, self._tray_waiting = self._tray_waiting, None
         self.tray = tray if tray is not None and tray.start() else None
@@ -151,7 +163,7 @@ class HubCore:
         """Look at what is on the PC, on a thread; pump_models takes the answer. The window calls it as
         it opens, so the list is never older than that."""
         if self._looking:
-            self._look_again = True  # it may be the quick question about Ollama, or have missed a change
+            self._look_again = True  # it may be a quick look, or have missed a change
         else:
             self._look(lambda: library.scan())
 
@@ -169,24 +181,26 @@ class HubCore:
         threading.Thread(target=run, daemon=True).start()
 
     @staticmethod
-    def _ask_ollama():
-        """A full look once Ollama answers, else None. Costs next to nothing while it is off."""
-        try:
-            library.ollama_tags()
-        except Exception:
-            return None
-        return library.scan()
+    def _check(found, files):
+        """A full look if a quick one shows other models than `found`, else None."""
+        look = library.quick_look(files)
+        in_ollama, on_disk = library.changes(found, look)
+        if on_disk:
+            time.sleep(SETTLE)
+            on_disk = library.quick_look()[1] == look[1]
+        return library.scan() if in_ollama or on_disk else None
 
     def pump_models(self):
         try:
             found = self._looks.get_nowait()
         except queue.Empty:
-            if (self.found and self.found.ollama_problem and not self._looking
-                    and time.monotonic() >= self._ollama_due):
-                self._look(self._ask_ollama)
+            if self.found and not self._looking and time.monotonic() >= self._look_due:
+                found, hidden = self.found, self.ui.is_hidden()  # hidden: leaves the drives alone
+                if found.ollama_problem or not hidden:
+                    self._look(lambda: self._check(found, not hidden))
             return
         self._looking = False
-        self._ollama_due = time.monotonic() + OLLAMA_EVERY
+        self._look_due = time.monotonic() + LOOK_EVERY
         if isinstance(found, Exception):
             if self.found is None:  # show the empty list rather than "Looking" for ever
                 self.models_found(library.Library([], f"Could not look for models ({type(found).__name__})."))

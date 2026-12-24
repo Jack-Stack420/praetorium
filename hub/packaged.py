@@ -9,7 +9,7 @@ import tempfile
 from .where import CODE, DATA, FROZEN, ROOT, writable
 
 MODULES = ("hub.minipanel", "hub.recyclebin", "hub.removal", "hub.cleanup", "hub.history", "hub.shortcut", "hub.specs",
-           "hub.sensorsetup", "hub.tray", "hub.winperf", "compression.zstd", "psutil", "pythoncom", "win32pdh", "win32com.client",
+           "hub.sensorsetup", "hub.olddata", "hub.bringover", "hub.instance", "hub.tray", "hub.winperf", "compression.zstd", "psutil", "pythoncom", "win32pdh", "win32com.client",
            "win32com.server.exception", "win32com.server.policy", "win32com.shell.shell", "win32com.propsys.propsys")
 BESIDE = ("tools\\get-sensors.ps1", "tools\\setup-sensors.ps1", "tools\\sensor-reader.ps1", "LICENSE",
           "THIRD-PARTY-NOTICES.md", "licenses\\Python.txt", "README.md", "READ ME FIRST.txt")
@@ -46,6 +46,19 @@ def _saved():
         assert ProfileStore(store.path).saved[0].name == "Check"
 
 
+def _old_data():
+    """An older data folder can be brought to its new place."""
+    from . import olddata
+    with tempfile.TemporaryDirectory() as tmp:
+        old, home = os.path.join(tmp, "old", "data"), os.path.join(tmp, "Praetorium")
+        os.makedirs(os.path.join(old, "logs"))
+        with open(os.path.join(old, "logs", "hub-gpu-2026-01-02.csv"), "wb") as f:
+            f.write(b"time\r\n")
+        assert olddata.decide(home, os.path.dirname(old), list) == ("bring", old)
+        olddata.bring(old, home)
+        assert olddata.is_data(home) and olddata.is_data(old)
+
+
 def _shortcuts():
     from . import shortcut
     with tempfile.TemporaryDirectory() as desk, tempfile.TemporaryDirectory() as start:
@@ -69,7 +82,7 @@ def _children():
 
 def problems():
     """What is wrong, as a list of texts."""
-    checks = [_modules, _saved, _shortcuts, _wmi]
+    checks = [_modules, _saved, _old_data, _shortcuts, _wmi]
     if FROZEN:
         checks += [_files, _children]
     wrong = []

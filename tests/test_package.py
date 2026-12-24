@@ -52,21 +52,37 @@ class Places(Folder):
         self.assertFalse(where.FROZEN)
         self.assertEqual({where.ROOT, where.DATA, where.CODE}, {TOP})
 
-    def test_as_an_exe_data_is_beside_it(self):
-        self.assertEqual(where.data_folder(self.folder, "X"), os.path.join(self.folder, "data"))
+    def test_as_an_exe_data_is_in_one_place_for_every_version(self):
+        local = os.path.join(self.folder, "Local")
+        home = os.path.join(local, "Praetorium")
+        self.assertEqual(where.home_folder(r"C:\Apps\P", local), home)
+        self.assertFalse(os.path.exists(home))  # only looked at
+        self.put("Local/Praetorium/hub-settings.json")
+        self.put("Local/Praetorium/Praetorium.exe")  # extracted into it later: the data stays where it is
+        self.assertEqual(where.home_folder(home, local), home)
 
-    def test_a_folder_that_cannot_be_written_to(self):
-        self.assertEqual(where.data_folder(self.folder, r"C:\L", lambda f: False), r"C:\L\Praetorium")
+    def test_a_program_already_in_that_place(self):
+        self.put("Local/Praetorium/Praetorium.exe")
+        home = os.path.join(self.folder, "Local", "Praetorium")
+        self.assertEqual(where.home_folder(r"C:\Apps\P", os.path.dirname(home)), os.path.join(home, "data"))
+
+    def test_without_a_place_that_can_be_written_to(self):
+        for local, can_write in ((None, lambda f: True), (r"C:\L", lambda f: False)):
+            self.assertEqual(where.home_folder(self.folder, local, can_write), os.path.join(self.folder, "data"))
         self.assertFalse(where.writable(os.path.join(self.put("a-file"), "data")))
 
     def test_the_frozen_places(self):
-        exe = self.put("app/Praetorium.exe")
+        exe, local = self.put("app/Praetorium.exe"), os.path.join(self.folder, "Local")
         spec = importlib.util.spec_from_file_location("frozen_where", where.__file__)
         frozen = importlib.util.module_from_spec(spec)
-        with mock.patch.object(sys, "frozen", True, create=True), mock.patch.object(sys, "executable", exe):
+        with mock.patch.object(sys, "frozen", True, create=True), mock.patch.object(sys, "executable", exe), \
+                mock.patch.dict(os.environ, LOCALAPPDATA=local):
             spec.loader.exec_module(frozen)
-        app = os.path.dirname(exe)
-        self.assertEqual((frozen.ROOT, frozen.DATA), (app, os.path.join(app, "data")))
+        home = os.path.join(local, "Praetorium")
+        self.assertEqual((frozen.ROOT, frozen.HOME, frozen.DATA), (os.path.dirname(exe), home, home))
+        self.assertFalse(os.path.exists(home))  # olddata.py has to see that there is none
+        frozen.use(os.path.join(self.folder, "else"))
+        self.assertEqual((frozen.HOME, frozen.DATA), (home, os.path.join(self.folder, "else")))
         self.assertTrue(os.path.isdir(frozen.DATA))
 
 

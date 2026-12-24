@@ -33,7 +33,8 @@ from .runner import log_prefix
 from .tuning import STAMP, stamp_seconds
 
 CHUNK = 1 << 20  # bytes read at a time
-GAP = 5.0  # a memory sample stands for the time since the one before, at most this
+GAP = 5.0  # seconds a row stands for after a longer pause (Praetorium was closed, the PC slept)
+IDLE_GAP = 12.0  # the longest time between two rows that isn't one: without a model the logs get fewer (dailycsv.py)
 DISKS = 4  # the hardware and sensor logs have columns for drives 0-3
 TEMPS = [("gpu_c", "GPU"), ("cpu_package_c", "CPU package"), ("cpu_hottest_core_c", "CPU hottest core"),
          ("ram_stick_c", "RAM stick")] + [(f"disk{i}_c", f"Drive {i}") for i in range(DISKS)] \
@@ -128,24 +129,43 @@ def day_rows(log_dir, name, day, pause=None):
             yield t, row
 
 
+def stands_for(before, t, longest=IDLE_GAP, pause=GAP):
+    """The seconds a row of the time `t` stands for: those since the one before it (None: the day's first),
+    or `pause` if they are more than `longest`."""
+    if before is None:
+        return 1.0
+    gap = max(0.0, t - before)
+    return gap if gap <= longest else pause
+
+
+def weighed(found):
+    """(weight in an average, row) of (time, row): a reading after a pause counts as one second."""
+    before = None
+    for t, row in found:
+        yield stands_for(before, t, pause=1.0), row
+        before = t
+
+
 class Stat:
-    """Average, highest and count of the numbers it is given."""
+    """Average and highest of the numbers it is given, and the seconds they stand for (`n`: in logs with
+    a row a second that is the number of rows, so days stored before 0.9.1 go together with newer ones)."""
 
     def __init__(self):
-        self.n, self.sum, self.max = 0, 0.0, None
+        self.n, self.sum, self.max = 0.0, 0.0, None
 
-    def add(self, value):
+    def add(self, value, seconds):
         if value is None:
             return
-        self.n += 1
-        self.sum += value
+        seconds = seconds or 0.001  # two rows of the same second
+        self.n += seconds
+        self.sum += value * seconds
         if self.max is None or value > self.max:
             self.max = value
 
     def result(self):
         if not self.n:
             return None
-        return {"avg": round(self.sum / self.n, 2), "max": round(self.max, 2), "n": self.n}
+        return {"avg": round(self.sum / self.n, 2), "max": round(self.max, 2), "n": max(1, round(self.n))}
 
 
 # ---- hardware
@@ -159,9 +179,10 @@ def memory_samples(log_dir, day, pause=None):
     """[(time, seconds it stands for, set of model process names, VRAM MB)] of the memory log."""
     found, before = [], None
     for t, row in day_rows(log_dir, "memory", day, pause):
-        weight = 1.0 if before is None else max(0.0, min(t - before, GAP))
-        before = t
         names = frozenset((row.get("model_processes") or "").split(";")) - {""}
+        # with a model loaded there is a row a second
+        weight = stands_for(before, t, GAP if any(n in RUNNERS for n in names) else IDLE_GAP)
+        before = t
         found.append((t, weight, names, number(row.get("gpu_vram_used_mb"))))
     return found
 
@@ -176,18 +197,18 @@ def hardware(log_dir, day, samples, pause=None):
         if value is not None and (temps[key] is None or value > temps[key]):
             temps[key] = value
 
-    for _, _, _, used in samples:
-        vram.add(used)
-    for _, row in day_rows(log_dir, "hardware", day, pause):
-        cpu.add(number(row.get("cpu_pct")))
+    for weight, used in weighed((t, used) for t, _, _, used in samples):
+        vram.add(used, weight)
+    for weight, row in weighed(day_rows(log_dir, "hardware", day, pause)):
+        cpu.add(number(row.get("cpu_pct")), weight)
         used, free = number(row.get("ram_used_mb")), number(row.get("ram_available_mb"))
-        ram.add(used)
+        ram.add(used, weight)
         if used is not None and free is not None:
             ram_total = max(ram_total or 0, used + free)
         for i, stat in enumerate(disks):
-            stat.add(number(row.get(f"disk{i}_busy_pct")))
-    for _, row in day_rows(log_dir, "gpu", day, pause):
-        gpu.add(number(row.get("util_pct")))
+            stat.add(number(row.get(f"disk{i}_busy_pct")), weight)
+    for weight, row in weighed(day_rows(log_dir, "gpu", day, pause)):
+        gpu.add(number(row.get("util_pct")), weight)
         hot("gpu_c", number(row.get("temp_c")))
     for _, row in day_rows(log_dir, "sensors", day, pause):
         for key in ["cpu_package_c", "cpu_hottest_core_c"] + [f"disk{i}_c" for i in range(DISKS)]:
@@ -667,7 +688,7 @@ def _highest(values):
 
 
 def _stats(stats):
-    """Averages weighted by their numbers of samples, the highest of the highs."""
+    """Averages weighted by the seconds they stand for, the highest of the highs."""
     found = [s for s in stats if s]
     if not found:
         return None

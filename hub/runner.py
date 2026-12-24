@@ -25,7 +25,7 @@ import psutil
 
 from . import chat, ollama, usage
 from .profiles import LOG_DIR, llama_command
-from .tuning import PeakTracker, log_speeds
+from .tuning import PeakTracker, log_speeds, speeds
 
 IDLE, STARTING, READY, STOPPING = "idle", "starting", "ready", "stopping"
 
@@ -191,6 +191,8 @@ class Runner:
         self.build_command = build_command
         self.events = queue.Queue()
         self.peaks = PeakTracker(on_overflow=lambda name, mb: self.events.put(("overflow", name, mb)))
+        self.ollama_tally = None  # TrafficMonitor.tally, set by the core: Ollama's log is read there
+        self._tally = None    # what it said as this Ollama run began
         self.state = IDLE
         self.profile = None   # the profile that is starting / running (a copy), llama.cpp or Ollama
         self.proc = None      # llama-server process (None for Ollama profiles)
@@ -234,7 +236,13 @@ class Runner:
         if entry:
             if p.kind == "llama":  # no log (so no speeds) for a server found already running
                 entry.update(log_speeds(self.log_path))
+            elif self._tally:
+                now = self.ollama_tally(p.model, running=True)
+                entry.update(speeds(*(b - a for a, b in zip(self._tally, now))))
             self.events.put(("tuning", p.id, entry))
+
+    def _begin_tally(self, p):
+        self._tally = self.ollama_tally(p.model) if self.ollama_tally else None
 
     def _start(self, p):
         with self._op:
@@ -285,6 +293,7 @@ class Runner:
             self.proc, self.profile = None, p
             gen = self._gen
             self.peaks.begin(p, ignore=before)
+            self._begin_tally(p)
         self._set(STARTING, f"Loading {p.name}…")
         threading.Thread(target=self._watch_ollama, args=(gen, p), daemon=True).start()
 
@@ -458,6 +467,7 @@ class Runner:
                     self.proc, self.profile = None, p
                     gen = self._gen
                     self.peaks.begin(p)
+                    self._begin_tally(p)
                 self._set(STARTING, f"Found {p.name} already loaded…")
                 threading.Thread(target=self._watch_ollama, args=(gen, p, True), daemon=True).start()
                 return True

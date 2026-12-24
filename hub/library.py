@@ -463,6 +463,30 @@ def scan(env=None, home=None, tags=ollama_tags, loaded=ollama_loaded, servers=ll
     return Library(listed + files, problem, now, servers(), hf_cache, engines)
 
 
+def _marks(models):
+    return {(m.key, m.size, m.digest) for m in models}
+
+
+def quick_look(files=True, env=None, home=None, tags=None):
+    """(Ollama's models or None if it doesn't answer, the model files or None if not asked for), only to be
+    compared: file names and sizes and one question to Ollama, some 10 ms."""
+    env = fresh_env_with_user() if env is None else env
+    listed, problem = ollama_models("", tags or ollama_tags)
+    seen, on_disk = set(), None
+    if files:
+        on_disk = _marks(cached_models(cache_dirs(env, home), seen) + folder_models(model_folders(env, home), seen))
+    return None if problem else _marks(listed), on_disk
+
+
+def changes(found, look):
+    """(Ollama's list differs, the files differ) between a scan and a quick_look(). An Ollama that no
+    longer answers is no change: its models are still on the PC."""
+    listed, on_disk = look
+    ollama_now = listed is not None and (bool(found.ollama_problem)
+                                         or listed != _marks(m for m in found.models if m.source == OLLAMA))
+    return ollama_now, on_disk is not None and on_disk != _marks(m for m in found.models if m.source != OLLAMA)
+
+
 def fresh_env_with_user():
     """The environment, with the cache variables as Windows has them now (set after the Hub started
     counts too)."""

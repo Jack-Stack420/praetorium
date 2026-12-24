@@ -1,10 +1,10 @@
 """Memory sampling for the Hub: GPU VRAM / shared memory / RAM, per-process numbers and events.
 
-Copied from llm_monitor.py (which stays untouched) with these differences:
   * Ollama's own llama-server process is labelled "Ollama runner".
+  * Ollama's tray app ("ollama app") is not a model runner.
   * ollama CLI processes (ollama run / ollama stop / ...) never create started/stopped events.
-  * The CSV goes to logs\\hub-memory-DATE.csv, so both monitors can run at once.
-  * The CSV has a context_tokens column (tokens in use by the running model, else empty).
+  * The CSV is logs\\hub-memory-DATE.csv. Its context_tokens column has the tokens in use by the running
+    model, else nothing. While no model is running it gets fewer rows (dailycsv.py); `model_running` says so.
 """
 import collections
 import datetime as dt
@@ -22,6 +22,10 @@ MB = 1024 * 1024
 # Process names treated as "model runners" (matched against the name without .exe)
 LLM_NAMES = ["ollama", "llama-server", "llama-cli", "llama-run", "llamafile", "lm studio",
              "lmstudio", "lms", "koboldcpp", "jan", "text-generation", "vllm", "localai"]
+NOT_RUNNERS = ["ollama app"]  # Ollama's tray app: it never holds a model
+# these run only with a model; the others (LM Studio, say) count as running one from this much memory up
+MODEL_PROCESSES = ["llama-server", "ollama runner", "llama-cli", "llama-run", "llamafile"]
+MODEL_VRAM_MB, MODEL_RAM_MB = 300, 1024
 SHOW_ANY_VRAM_MB = 256  # also list any other process using at least this much VRAM
 
 
@@ -31,7 +35,13 @@ def stem(name):
 
 def is_llm(name):
     s = stem(name).lower()
-    return any(s == n or s.startswith(n) for n in LLM_NAMES)
+    return s not in NOT_RUNNERS and any(s == n or s.startswith(n) for n in LLM_NAMES)
+
+
+def holds_model(r):
+    """True if the process of a sample's row has a model loaded, or is loading one."""
+    return r["llm"] and (r["name"].lower() in MODEL_PROCESSES or r["vram"] > MODEL_VRAM_MB
+                         or r["ram"] > MODEL_RAM_MB)
 
 
 def gb(mb):
@@ -195,7 +205,9 @@ class Monitor:
         self.lock = threading.Lock()
         self.tracked = {}  # pid -> {name, rep_v, rep_r, recent}
         self.first = True
-        self.csv = DailyCsv(log_dir, "memory", CSV_COLUMNS, upgrade=lambda path: _add_column(path, CSV_COLUMNS))
+        self.model_running = None  # True or False as of the last sample; None: not known
+        self.csv = DailyCsv(log_dir, "memory", CSV_COLUMNS, upgrade=lambda path: _add_column(path, CSV_COLUMNS),
+                            highs={"gpu_vram_used_mb": 50})
         self._quit = threading.Event()
         self._thread = None
 
@@ -263,6 +275,7 @@ class Monitor:
     def record(self, ts, s):
         """Add one sample (the dict a sampler returns)."""
         llm = [r for r in s["procs"] if r["llm"]]
+        self.model_running = any(holds_model(r) for r in llm)
         p = {"t": ts, "gd": s["gpu_ded"], "gs": s["gpu_sh"], "ru": s["ram_used"],
              "mv": sum(r["vram"] for r in llm), "ms": sum(r["shared"] for r in llm),
              "mr": sum(r["ram"] for r in llm)}
@@ -289,6 +302,7 @@ class Monitor:
             try:
                 self.record(round(t0, 1), self.sampler.sample())
             except Exception as e:  # keep running; show the problem in the pane
+                self.model_running = None
                 self.error = f"{type(e).__name__}: {e}"
             self._quit.wait(max(0.05, self.interval - (time.time() - t0)))
         self.csv.close()
