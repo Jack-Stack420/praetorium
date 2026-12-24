@@ -12,7 +12,7 @@ import tkinter as tk
 from tkinter import font as tkfont
 from tkinter import ttk
 
-from . import cards, detect, dialogs, opening, theme
+from . import cards, detect, dialogs, opening, theme, where
 from .core import QUIT_TITLE, HubCore, HubUI
 from .hardware import HardwareMonitor
 from .icon import ICON, ensure_icons
@@ -361,7 +361,8 @@ class HubApp(tk.Tk, HubUI):
 
 def run(selftest=False, hidden=False):
     """hidden: start in the tray, with no window (the Startup shortcut's --tray). Without a tray
-    icon the window opens all the same."""
+    icon the window opens all the same. Returns the self-test's exit code."""
+    where.let_go_of_dlls()  # before anything is started from here
     tray = mutex = None
     if not selftest:  # the self-test must work while a Hub is already open
         try:
@@ -376,8 +377,21 @@ def run(selftest=False, hidden=False):
             tray = Tray()
     # the self-test must not run or end the sensor reader: a Hub that is open may be using it
     app = HubApp(tray=tray, mini=not selftest, **({"hardware": HardwareMonitor()} if selftest else {}))
+    wrong = []
     if selftest:  # open, draw once, close - used to check the window builds
-        app.after(800, app.destroy)
+        app.report_callback_exception = lambda kind, e, trace: wrong.append(f"window: {kind.__name__}: {e}")
+        if where.FROZEN:  # every page, not just the first
+            for i, name in enumerate(list(app.tabs)):
+                app.after(300 + 250 * i, app.show_tab, name)
+        app.after(800 + (250 * len(app.tabs) if where.FROZEN else 0), app.destroy)
     elif hidden and app.tray and app.tray.alive:
         app.withdraw()  # before the first draw, so it doesn't flash
     app.mainloop()
+    if selftest:
+        if where.FROZEN:
+            from . import packaged
+            wrong += packaged.problems()
+        for line in wrong:
+            print(line)
+        print("SELFTEST", "FAIL" if wrong else "PASS")
+        return 1 if wrong else 0

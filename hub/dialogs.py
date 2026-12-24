@@ -128,6 +128,11 @@ def askdelete(title, text, parent):
     return _show(title, text, parent, "warning", [("Cancel", False), ("Delete", True)], False)
 
 
+def askallow(title, text, parent):
+    """True only for the Allow button: Cancel is the default, and what Enter and Esc press."""
+    return _show(title, text, parent, "question", [("Cancel", False), ("Allow", True)], False)
+
+
 def askstart(title, text, parent):
     """True only for the Start button: Cancel is the default, and what Enter and Esc press."""
     return _show(title, text, parent, "warning", [("Cancel", False), ("Start", True)], False)

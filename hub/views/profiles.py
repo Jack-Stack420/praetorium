@@ -133,6 +133,7 @@ class ProfilesPane(Pane):
         self.details.pack(side="left", fill="both", expand=True)
         self.details.tag_configure("h", font=theme.FONT_BOLD, spacing1=8)
         self.details.tag_configure("m", foreground=theme.INK_2)
+        self.details.tag_configure("warn", foreground=theme.WARNING)
         # "char": a value too long for one line (a model name) continues right after its flag
         self.details.tag_configure("code", font=("Consolas", 9), foreground=theme.INK_3, wrap="char")
         self.code_font = tkfont.Font(family="Consolas", size=9)
@@ -243,6 +244,9 @@ class ProfilesPane(Pane):
         if p:
             t.insert("end", p.name + "\n", "h")
             t.insert("end", KINDS[p.kind] + "\n", "m")
+            needs = detect.engine_missing(p, self.store.found)
+            if needs:
+                t.insert("end", needs + "\n", "warn")
             if not self.store.is_saved(p.id):
                 t.insert("end", "Found on this PC, with default settings. Edit changes them.\n", "m")
             if p.kind == "llama":
@@ -283,9 +287,7 @@ class ProfilesPane(Pane):
             else:
                 t.insert("end", "None yet. Peaks are recorded automatically each time the profile runs.\n", "m")
         elif self.store.found:
-            t.insert("end", detect.NONE_TEXT, "m")
-            if self.store.found.ollama_problem:
-                t.insert("end", "\n\n" + self.store.found.ollama_problem, "m")
+            t.insert("end", detect.nothing_text(self.store.found), "m")
         t.configure(state="disabled")
 
     # ---- actions

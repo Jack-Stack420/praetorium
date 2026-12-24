@@ -1,4 +1,4 @@
-"""Launch profiles: data model and JSON storage (profiles.json next to hub.py, not in git). Which models
+"""Launch profiles: data model and JSON storage (profiles.json, see where.py; not in git). Which models
 exist is never stored: see detect.py."""
 import json
 import os
@@ -7,9 +7,10 @@ import tempfile
 import uuid
 from dataclasses import asdict, dataclass, field, fields
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEFAULT_PATH = os.path.join(ROOT, "profiles.json")
-LOG_DIR = os.path.join(ROOT, "logs")
+from .where import DATA, ROOT  # noqa: F401  (ROOT is taken from here by others)
+
+DEFAULT_PATH = os.path.join(DATA, "profiles.json")
+LOG_DIR = os.path.join(DATA, "logs")
 
 KINDS = {"llama": "llama.cpp (llama-server)", "ollama": "Ollama"}
 

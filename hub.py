@@ -3,14 +3,35 @@
 --selftest   open and auto-close
 --shortcut   put a "Praetorium" shortcut on the desktop (and replace the one in Startup)
 --tray       start in the notification area, with no window (the Startup shortcut uses it)
+
+The packaged Praetorium.exe (tools\\build-exe.py) takes the same words, and as it has no `python -m`:
+--cleanup [--delete], --history DATE | --last 7, --library   what hub.cleanup, hub.history and hub.library print
+Add  | Out-Host  in PowerShell to see what it prints. Its --selftest also checks that the package is complete.
 """
 import sys
 
 from hub.app import run
 
-if __name__ == "__main__":
-    if "--shortcut" in sys.argv:
+
+def main(argv):
+    if sys.stdout is not None and hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
+    words = [a for a in argv if a not in ("--cleanup", "--history", "--library")]
+    if "--shortcut" in argv:
         from hub import shortcut
         print("Created", shortcut.create())
+    elif "--cleanup" in argv:
+        from hub import cleanup
+        return cleanup.main(words)
+    elif "--history" in argv:
+        from hub import history
+        return history.main(words)
+    elif "--library" in argv:
+        from hub import library
+        print(library.listing(library.scan()))
     else:
-        run(selftest="--selftest" in sys.argv, hidden="--tray" in sys.argv)
+        return run(selftest="--selftest" in argv, hidden="--tray" in argv)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

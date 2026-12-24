@@ -10,9 +10,9 @@ import os
 import shutil
 import tempfile
 
-from .profiles import ROOT
+from .where import DATA
 
-PATH = os.path.join(ROOT, "hub-settings.json")
+PATH = os.path.join(DATA, "hub-settings.json")
 DEFAULTS = {
     "gpu_alert_temp_c": 85,  # alert when the core is at or above this (0 = no temperature alert) ...
     "gpu_alert_seconds": 60,  # ... for this long in a row

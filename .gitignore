@@ -6,3 +6,6 @@ __pycache__/
 assets/
 hub-settings.json
 profiles.json
+data/
+release/
+.venv-build/

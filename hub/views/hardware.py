@@ -9,7 +9,7 @@ Wording is in hwtext.py, the hover cards' in cards.py.
 import tkinter as tk
 from tkinter import ttk
 
-from .. import cards, hwtext, theme
+from .. import cards, dialogs, hwtext, sensorsetup, theme
 from ..pane import Pane
 from .gpu import GpuPane
 from .hw_base import BLUE, GRAPHICS
@@ -36,7 +36,8 @@ class HardwarePane(Pane):
         bar = tk.Frame(body, bg=theme.PAGE)
         bar.grid(row=0, column=0, sticky="ew", pady=(0, 8))
         self.sensors = app.core.sensors
-        self.btn_sensors = self.sensor_state = None
+        self.btn_sensors = self.sensor_state = self.btn_setup = None
+        self._setup = None  # the running setup window, a Popen
         if self.sensors:
             self.btn_sensors = button(bar, hwtext.switch_button(False), self.toggle_sensors)
             self.btn_sensors.pack(side="right")
@@ -72,7 +73,35 @@ class HardwarePane(Pane):
         color = theme.WARNING if hwtext.switch_warns(state, detail) else theme.INK_2
         self.sensor_state.configure(text=hwtext.switch_text(state, detail), fg=color)
 
+        if state == "missing" and not self.btn_setup:
+            self.btn_setup = button(self.sensor_state.master, "Set up…", self.set_up)
+            self.btn_setup.pack(side="right", padx=(0, 5), before=self.sensor_state)
+        elif state != "missing" and self.btn_setup:
+            self.btn_setup.destroy()
+            self.btn_setup = None
+
+    def set_up(self):
+        """Ask, then open the setup in its own window; _setup_ended() switches the sensors on after it."""
+        if self._setup or not dialogs.askyesno(sensorsetup.TITLE, sensorsetup.QUESTION, parent=self.winfo_toplevel()):
+            return
+        try:
+            self._setup = sensorsetup.start()
+        except OSError as e:
+            self.app.popup(sensorsetup.TITLE, str(e))
+            return
+        self.btn_setup.state(["disabled"])
+
+    def _setup_ended(self):
+        if self._setup is None or self._setup.poll() is None:
+            return
+        done, self._setup = self._setup.returncode == 0, None
+        if self.btn_setup:  # gone if the switch was turned off meanwhile
+            self.btn_setup.state(["!disabled"])
+        if done:
+            self.app.core.set_sensors(True)
+
     def _sensor_tick(self):
+        self._setup_ended()
         if self.winfo_viewable() or not self.sensor_state.cget("text"):
             self._sensor_label()
         self.after(500, self._sensor_tick)

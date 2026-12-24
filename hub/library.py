@@ -10,6 +10,7 @@ by file name and size; a running llama-server by its command line (never shown).
 """
 import os
 import re
+import shutil
 from dataclasses import dataclass, field
 
 from . import ollama
@@ -51,6 +52,7 @@ class Library:
     loaded: list = field(default_factory=list)   # names Ollama has loaded now
     servers: list = field(default_factory=list)  # command lines of the running llama-servers
     hf_cache: str = ""  # the folder llama-server's -hf reads, or "" if that can't be told
+    engines: dict | None = None  # {"llama": is llama-server here, "ollama": is Ollama}, or None if not looked at
 
     @property
     def total(self):
@@ -456,7 +458,9 @@ def scan(env=None, home=None, tags=ollama_tags, loaded=ollama_loaded, servers=ll
     seen = set()
     files = cached_models(cache_dirs(env, home), seen)
     files += folder_models(model_folders(env, home), seen)
-    return Library(listed + files, problem, now, servers(), hf_cache)
+    engines = {"llama": bool(shutil.which("llama-server", path=env.get("PATH", ""))),
+               "ollama": not problem or bool(ollama.exe(env))} if real else None
+    return Library(listed + files, problem, now, servers(), hf_cache, engines)
 
 
 def fresh_env_with_user():

@@ -1,6 +1,6 @@
 """Temperatures, fans, power and voltages from the sensor reader, and its on/off switch (no Tk).
 
-The reader (tools\\sensor-reader.ps1, installed by tools\\setup-sensors.ps1) runs elevated from the
+The reader (tools\\sensor-reader.ps1, installed by tools\\setup-sensors.ps1; the "Set up…" button, sensorsetup.py, runs it) runs elevated from the
 scheduled task TASK and writes sensors.json once a second. The Hub only runs or ends that task by
 its fixed name, without a shell, and reads the file. Nothing here changes any hardware setting.
 
@@ -26,7 +26,7 @@ SCHTASKS = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32",
 STALE = 5.0  # seconds
 START_WAIT = 15.0  # for the first reading after switching on
 NO_READINGS = "No readings from the sensor reader. Switch off and on to try again."
-SETUP_HINT = "Run tools\\setup-sensors.ps1 once in an admin PowerShell, then switch off and on."
+SETUP_HINT = "Not set up yet: press \"Set up…\" beside the Sensors switch. Everything else works without it."
 
 
 class Tasks:

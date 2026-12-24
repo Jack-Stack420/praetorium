@@ -11,8 +11,28 @@ from .profiles import ROOT, llama_command
 NONE_TITLE = "No models found"
 NONE_TEXT = ("Praetorium looked for models in Ollama, the Hugging Face and llama.cpp caches and the usual model "
              "folders. Put a model there and it is listed the next time Praetorium opens.")
+NEEDS_TEXT = ("Praetorium is working. To run AI models it needs one of two free programs, and neither is on this PC yet:\n\n"
+              "1. Ollama (the easier one): install it from ollama.com and get a model in it.\n\n"
+              "2. llama.cpp: open PowerShell and run\nwinget install llama.cpp\nthen put a .gguf model file in your "
+              "Downloads folder.\n\n"
+              "Then open Praetorium again and your models are listed here. It never downloads a model by itself. Everything "
+              "that doesn't need a model works without them.")
+NO_LLAMA = ("To start this model, llama.cpp is needed, and it isn't on this PC yet. Open PowerShell and "
+            "run\nwinget install llama.cpp\nthen open Praetorium again.")
 LOOKING = "Looking for models…"
 MISSING_TITLE = "Model not on this PC"
+
+
+def nothing_text(found):
+    """What the Models tab says when there is nothing to list."""
+    if found.engines and not any(found.engines.values()):
+        return NEEDS_TEXT
+    return NONE_TEXT + ("\n\n" + found.ollama_problem if found.ollama_problem else "")
+
+
+def engine_missing(p, found):
+    """What to install before this profile can start, or ""."""
+    return NO_LLAMA if p.kind == "llama" and found and found.engines and not found.engines["llama"] else ""
 
 
 def _main_args(p):

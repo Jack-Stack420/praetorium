@@ -3,6 +3,8 @@
 #   powershell -ExecutionPolicy Bypass -File "<Praetorium folder>\tools\setup-sensors.ps1"
 #   powershell -ExecutionPolicy Bypass -File "<Praetorium folder>\tools\setup-sensors.ps1" -Remove
 #
+# get-sensors.ps1 (the "Set up..." button) does everything in one go: it also installs what this needs, then runs this.
+#
 # It copies the LibreHardwareMonitor library and sensor-reader.ps1 to
 # C:\Program Files\Praetorium-Sensors (only administrators can change them), makes
 # C:\ProgramData\Praetorium for the readings (everyone can read, only administrators write) and a
@@ -13,10 +15,19 @@
 # -Remove deletes the task and both folders (old name too). LibreHardwareMonitor and PawnIO stay installed.
 # Run setup again after updating either of those or sensor-reader.ps1.
 #Requires -RunAsAdministrator
-param([switch]$Remove)
+# -ForUser and -Ask are what get-sensors.ps1 passes: whose reader it is, and to wait for Enter after a problem.
+param([switch]$Remove, [string]$ForUser, [switch]$Ask)
 
 $env:PSModulePath = "$PSHOME\Modules;$env:ProgramFiles\WindowsPowerShell\Modules"
 $ErrorActionPreference = 'Stop'
+trap {
+    if ($Ask) {
+        Write-Host "Nothing more was done: $($_.Exception.Message)" -ForegroundColor Yellow
+        [void](Read-Host 'Press Enter to close this window')
+        exit 1
+    }
+    break
+}
 
 $TASK = 'Praetorium-Sensors'
 $CODE = "$env:ProgramFiles\Praetorium-Sensors"
@@ -91,6 +102,9 @@ if ($Remove) {
 }
 
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+if ($ForUser -and $ForUser -ne $identity.User.Value) {
+    throw 'This was allowed with another account. The sensor reader needs your own Windows account to be an administrator.'
+}
 $source = Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages" -Directory -Filter 'LibreHardwareMonitor.LibreHardwareMonitor_*' |
     Where-Object { Test-Path "$($_.FullName)\LibreHardwareMonitorLib.dll" } | Select-Object -First 1
 if (-not $source) { throw "LibreHardwareMonitor not found under $env:LOCALAPPDATA\Microsoft\WinGet\Packages (winget install LibreHardwareMonitor.LibreHardwareMonitor)." }

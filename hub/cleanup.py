@@ -3,6 +3,8 @@
     python -m hub.cleanup            lists what would be deleted, and what is kept and why (deletes nothing)
     python -m hub.cleanup --delete   deletes that list, and from then on Praetorium does it by itself
 
+The Settings page's "Clean up old logs…" button does the same: question() is what it asks, clean() what its Delete does.
+
 Only files directly in logs\\ whose names are the Hub's daily CSVs (hub-memory/gpu/hardware/sensors/
 requests-DATE.csv) or llama-server run logs (server-<profile>-DATE-TIME.log), dated more than
 `log_keep_days` days ago (14 keeps today and the 13 days before it). Never today's or yesterday's, never a link or folder, never anything else
@@ -11,7 +13,7 @@ has stored that day, added up after it ended; the History page keeps showing it 
 
 Deleting is for good (not the Recycle Bin): the user's choice. Praetorium does it at most once a day,
 on a background thread, and only once `log_cleanup_ok` is true in hub-settings.json, which only
-`--delete` sets.
+`--delete` and the button set.
 """
 import datetime as dt
 import os
@@ -165,6 +167,51 @@ class Cleaner:
 
 def _mb(size):
     return f"{size / 1e6:,.1f} MB"
+
+
+TITLE = "Clean up old logs"
+
+
+def _files(count):
+    return "1 file" if count == 1 else f"{count:,} files"
+
+
+def _day(name):
+    day = file_day(name)
+    return f"{day:%b} {day.day}, {day.year}"
+
+
+def question(to_delete, kept, keep_days, allowed):
+    """What the Settings button says: ("delete" | "allow" | "nothing", text). "delete" and "allow" are questions."""
+    keep = f"The last {max(2, keep_days)} days stay"
+    later = ("Praetorium already does this by itself, at most once a day." if allowed else
+             "From then on Praetorium does this by itself, at most once a day.")
+    left = (f"\n\n{_files(len(kept))} ({_mb(sum(s for _, s, _ in kept))}) of older logs stay too, because History hasn't "
+            "added up their days yet. Opening the History tab does that.") if kept else ""
+    if to_delete:
+        first, last = _day(to_delete[0][0]), _day(to_delete[-1][0])
+        when = f"from {first}" if first == last else f"from {first} to {last}"
+        return "delete", (f"Delete {_files(len(to_delete))} of old logs, {when}? This frees "
+                          f"{_mb(sum(s for _, s, _ in to_delete))}.\n\nThey are deleted for good, not moved to the Recycle Bin. "
+                          f"{keep}, and the History tab keeps its summary of every deleted day.{left}\n\n{later}")
+    if allowed:
+        return "nothing", f"There are no old logs to delete now. {keep}. {later}{left}"
+    return "allow", (f"There are no old logs to delete now. {keep}.{left}\n\nLet Praetorium delete older logs by itself from now "
+                     "on, at most once a day? They are deleted for good, and the History tab keeps its summary of each day.")
+
+
+def clean(log_dir, to_delete, allow):
+    """The button's Delete: exactly the files that were asked about, then allow() so it goes on by itself.
+    (True if all went well, what to say)."""
+    count, freed, problems = delete(log_dir, [name for name, _, _ in to_delete])
+    said = [f"Deleted {_files(count)}, {_mb(freed)} freed."] if to_delete else []
+    if problems:
+        said.append(f"{_files(len(problems))} couldn't be deleted (in use?).")
+    try:
+        allow()
+    except (OSError, ValueError) as e:
+        return False, " ".join(said + [f"The choice couldn't be saved ({type(e).__name__}), so it won't happen by itself."])
+    return not problems, " ".join(said + ["Praetorium cleans up old logs by itself from now on."])
 
 
 def main(argv):

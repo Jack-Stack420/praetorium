@@ -8,9 +8,9 @@ import os
 import struct
 import zlib
 
-from .profiles import ROOT
+from .where import CODE
 
-ASSETS = os.path.join(ROOT, "assets")
+ASSETS = os.path.join(CODE, "assets")  # packed into _internal in the .exe
 ICON = os.path.join(ASSETS, "praetorium.ico")
 ICON_RUNNING = os.path.join(ASSETS, "praetorium-running.ico")
 SIZES = (16, 20, 24, 32, 40, 48, 64, 256)

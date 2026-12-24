@@ -17,9 +17,9 @@ import webbrowser
 import psutil
 
 from . import ollama
-from .profiles import ROOT
+from .where import DATA
 
-CHAT_PROFILE = os.path.join(ROOT, "chat-profile")
+CHAT_PROFILE = os.path.join(DATA, "chat-profile")
 
 
 def _env(path):

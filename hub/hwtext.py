@@ -170,7 +170,7 @@ def switch_text(state, detail):
     if state == "on":
         return "On, part failed (point here)" if detail else "On"
     return {"off": "Off", "starting": "Starting…",
-            "missing": "Not set up: run tools\\setup-sensors.ps1 as admin"}.get(state, state)
+            "missing": "Not set up"}.get(state, state)
 
 
 def temp_tile(value, s, sub="", full=100.0):

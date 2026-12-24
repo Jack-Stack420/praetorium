@@ -61,8 +61,8 @@ def default_command(profile, env):
     cmd = llama_command(profile)
     exe = shutil.which("llama-server", path=env["PATH"])
     if not exe:
-        raise FileNotFoundError("llama-server was not found on PATH.\n"
-                                "Check that llama.cpp is installed (winget install llama.cpp).")
+        raise FileNotFoundError("llama.cpp is not installed on this PC (its llama-server was not found).\n"
+                                "Open PowerShell, run  winget install llama.cpp  and press Start again.")
     cmd[0] = exe
     if not {"-lv", "--verbosity", "--log-verbosity", "-v", "--verbose", "--log-verbose"} & set(cmd):
         cmd += ["-lv", "4"]  # logs the buffer sizes the overflow check needs
@@ -274,7 +274,7 @@ class Runner:
 
     def _begin_ollama(self, p):
         if not ollama.exe(fresh_env()):
-            self._fail(f"Could not start {p.name}", "ollama.exe was not found. Is Ollama installed?")
+            self._fail(f"Could not start {p.name}", "Ollama is not installed on this PC. Get it from ollama.com, then press Start again.")
             return
         if not ollama.is_up():
             self._fail(f"Could not start {p.name}",

@@ -13,7 +13,9 @@ import shutil
 import sys
 import tempfile
 import time
+import types
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -231,7 +233,7 @@ class Settings(unittest.TestCase):
 
 
 # ---- log clean-up
-class Cleanup(unittest.TestCase):
+class LogFolder(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp(prefix="hub-cleanup-")
         self.addCleanup(shutil.rmtree, self.dir, True)
@@ -248,6 +250,8 @@ class Cleanup(unittest.TestCase):
         with open(os.path.join(self.dir, history.STORE), "w", encoding="utf-8") as f:
             json.dump({"version": history.VERSION, "days": days}, f)
 
+
+class Cleanup(LogFolder):
     def test_plan(self):
         for name in ("hub-memory-2026-11-20.csv", "hub-sensors-2026-11-20.csv", "server-gemma-20261120-101010.log",
                      "hub-gpu-2026-11-21.csv",  # not stored in History: kept
@@ -321,6 +325,78 @@ class Cleanup(unittest.TestCase):
             time.sleep(0.02)
         c.stop()
         self.assertEqual(c.last, ("2026-12-13", (1, 10, [])))
+
+
+# ---- the Settings page's "Clean up old logs…" button: the same clean-up, asked about in a window
+class CleanupButton(LogFolder):
+    def press(self, answer, allowed=False, save=None):
+        """What was asked, and what the page said, after pressing the button and giving this answer."""
+        from hub import dialogs
+        from hub.views.settings import SettingsPane
+        self.saved, self.asked, self.said = [], [], []
+        core = Service(cleaner=Service(log_dir=self.dir), save_settings=save or self.saved.append,
+                       settings=dict(settings.DEFAULTS, log_cleanup_ok=allowed))
+        pane = types.SimpleNamespace(app=types.SimpleNamespace(core=core), winfo_toplevel=lambda: None,
+                                     _say=lambda text, color=None: self.said.append(text))
+
+        def ask(kind):
+            return lambda title, text, parent: self.asked.append((kind, text)) or answer
+
+        with mock.patch.multiple(dialogs, askdelete=ask("delete"), askallow=ask("allow"), showinfo=ask("info")):
+            SettingsPane.clean_logs(pane)
+
+    def here(self, name):
+        return os.path.exists(os.path.join(self.dir, name))
+
+    def old_logs(self):
+        self.touch("hub-gpu-2020-11-01.csv", 2_000_000)
+        self.touch("server-x-20201103-101010.log", 500_000)
+        self.touch("hub-gpu-2020-11-04.csv", 1_000_000)  # History doesn't have this day
+        self.touch("hub-history-notes.txt")
+        self.store("2020-11-01", "2020-11-03")
+
+    def test_cancel_changes_nothing(self):
+        self.old_logs()
+        self.press(False)
+        kind, text = self.asked[0]
+        self.assertEqual((len(self.asked), kind, self.saved, self.said), (1, "delete", [], []))
+        for part in ("Delete 2 files", "from Nov 1, 2020 to Nov 3, 2020", "frees 2.5 MB", "for good", "1 file (1.0 MB)",
+                     "From then on"):
+            self.assertIn(part, text)
+        self.assertTrue(self.here("hub-gpu-2020-11-01.csv") and self.here("server-x-20201103-101010.log"))
+
+    def test_delete_does_it_and_allows_it_from_then_on(self):
+        self.old_logs()
+        self.press(True)
+        self.assertEqual(self.saved, [{"log_cleanup_ok": True}])
+        self.assertEqual(self.said, ["Deleted 2 files, 2.5 MB freed. Praetorium cleans up old logs by itself from now on."])
+        self.assertFalse(self.here("hub-gpu-2020-11-01.csv") or self.here("server-x-20201103-101010.log"))
+        self.assertTrue(self.here("hub-gpu-2020-11-04.csv") and self.here("hub-history-notes.txt"))
+
+    def test_nothing_to_delete(self):
+        self.press(False)
+        self.assertEqual((self.asked[0][0], self.saved), ("allow", []))
+        self.press(True)
+        self.assertEqual((self.asked[0][0], self.saved), ("allow", [{"log_cleanup_ok": True}]))
+        self.press(True, allowed=True)  # only told, nothing to ask
+        self.assertEqual((self.asked[0][0], self.saved, self.said), ("info", [], []))
+
+    def test_a_file_in_use_and_a_choice_that_cannot_be_saved(self):
+        self.old_logs()
+        with mock.patch.object(cleanup.os, "remove", side_effect=PermissionError):
+            self.press(True)
+        self.assertIn("Deleted 0 files, 0.0 MB freed. 2 files couldn't be deleted", self.said[0])
+        self.press(True, save=mock.Mock(side_effect=OSError))
+        self.assertIn("couldn't be saved", self.said[0])
+
+    def test_the_question_fits_a_plain_message_box(self):
+        from hub import dialogs
+        rows = [("hub-sensors-2026-11-01.csv", 10**12, "")] * 12345 + [("hub-sensors-2026-12-01.csv", 1, "")]
+        for allowed in (False, True):
+            for go in (rows, []):
+                text = cleanup.question(go, rows, 14, allowed)[1]
+                self.assertLessEqual(len(text), dialogs.LONG_CHARS)  # longer ones open at their end
+                self.assertLess(text.count("\n"), dialogs.LONG_LINES)
 
 
 # ---- start in the tray: the shortcuts

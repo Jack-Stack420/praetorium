@@ -4,6 +4,22 @@ A small Windows desktop app for running local AI models and keeping an eye on th
 llama.cpp and Ollama models with one click, shows where your VRAM and RAM go, logs every request, follows your Claude Code
 and Codex usage, and watches temperatures, fans and drives. Everything stays on your PC.
 
+## Install
+1. Download **`Praetorium-0.9.0-windows.zip`** from the
+   **[Releases page](https://github.com/Jack-Stack420/praetorium/releases/latest)**.
+2. Right-click the zip > **Extract All** > **Extract**.
+3. In the folder that opens, double-click **`Praetorium.exe`**. Done: no Python, no installer.
+
+**Windows says "Windows protected your PC"?** Click **More info**, then **Run anyway**. Windows shows this because Praetorium
+isn't code signed; do this only with the zip from the Releases page above.
+
+**To run AI models** you also need [Ollama](https://ollama.com) (the easier one) or
+[llama.cpp](https://github.com/ggml-org/llama.cpp) (`winget install llama.cpp` in PowerShell), and a model. Without them
+Praetorium opens normally and everything else works. It never downloads a model by itself.
+
+**Temperatures, fans and drive health** are optional: on the **Hardware** tab click **Sensors: off**, then **Set up…**, and
+say Yes when Windows asks. [What that does](#optional-temperatures-fans-and-drive-health).
+
 ![The Models tab: launch profiles on the left, live VRAM and RAM on the right](docs/screenshots/models.png)
 
 ## What it does
@@ -30,16 +46,53 @@ and Codex usage, and watches temperatures, fans and drives. Everything stays on 
 
 *The screenshots show made-up demo data.*
 
+## Good to know
+- **Where to keep it**: move the whole extracted folder anywhere you own, for example to `C:\Apps\Praetorium`. Keep `_internal`
+  beside `Praetorium.exe`.
+- **Desktop icon and Start with Windows**: the gear button at the top right, then the buttons at the bottom. If you move the
+  folder later, press them again.
+- **Quitting**: closing the window hides it to the tray (beside the clock); quit from the tray icon's menu.
+- **Updating**: quit Praetorium, extract the new version into a new folder and copy your old `data` folder into it.
+- **Smart App Control** (Windows 11), if it is on, may block programs that aren't code signed, with no "Run anyway". Then run
+  Praetorium from the source (below).
+- **Checking the download**: `Get-FileHash .\Praetorium-0.9.0-windows.zip` in PowerShell shows the SHA256, which should match
+  the release page.
+- **Uninstalling**: turn **Start with Windows** off, quit, and delete the folder (your settings are in its `data` folder) and the
+  desktop icon. If you set up the sensors, first remove the reader (see below).
+
 ## Needs
 - Windows 11 (built and tested there; Windows 10 may work but is untested).
-- Python 3.14 or newer (with Tkinter, which the python.org installer includes), plus two packages:
-  `python -m pip install psutil pywin32`
-- To run models: [llama.cpp](https://github.com/ggml-org/llama.cpp) (`llama-server` on the PATH) and/or
-  [Ollama](https://ollama.com). Praetorium never downloads a model.
+- To run models: Ollama and/or llama.cpp (`llama-server` on the PATH).
 - For GPU readings: an NVIDIA card and driver.
 - For "Open chat" on llama.cpp models: Google Chrome (otherwise your default browser is used).
 
-## Run it
+## Optional: temperatures, fans and drive health
+Windows doesn't expose these without a driver. On the **Hardware** tab, click **Sensors: off**, then **Set up…** and **Yes**. A
+window shows each step, and Windows asks for permission once or twice (your account must be an administrator). It
+1. installs, only if missing and from their makers with Windows' own `winget`, the
+   [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) library and the
+   [PawnIO](https://pawnio.eu/) driver (Praetorium includes neither);
+2. copies that library and Praetorium's small reader to `C:\Program Files\Praetorium-Sensors` and makes a scheduled task that
+   runs it with admin rights, only while the switch is on. Praetorium itself never runs as administrator.
+
+The reader only reads: it never changes fan speeds, clocks or power limits and opens no network port.
+
+After updating LibreHardwareMonitor or PawnIO, run it again in PowerShell, from Praetorium's folder:
+```
+powershell -ExecutionPolicy Bypass -File tools\get-sensors.ps1
+```
+To remove the reader, in an **administrator** PowerShell (LibreHardwareMonitor and PawnIO stay; `winget uninstall` removes them):
+```
+powershell -ExecutionPolicy Bypass -File tools\setup-sensors.ps1 -Remove
+```
+
+## Run from the source, with Python
+You don't need this if you use `Praetorium.exe`. It takes Python 3.14 or newer (with Tkinter, which the python.org installer
+includes) and two packages:
+```
+python -m pip install psutil pywin32
+```
+Then
 ```
 python hub.py
 ```
@@ -51,25 +104,16 @@ or double-click `Start Praetorium.bat` (no console window).
 | `python hub.py --shortcut` | make a desktop shortcut (and replace an existing one in your Startup folder with one that starts in the tray) |
 | `python hub.py --selftest` | open the window and close it after about a second |
 
-Closing the window hides it to the tray; quit from the tray icon's menu.
-
-## Optional: temperatures, fans and drive health
-Windows doesn't expose these without a driver. Praetorium can use the
-[LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) library through a small read-only
-reader that runs as a scheduled task:
-1. Install the [PawnIO](https://pawnio.eu/) driver and LibreHardwareMonitor
-   (`winget install LibreHardwareMonitor.LibreHardwareMonitor`).
-2. In an **administrator** PowerShell, from Praetorium's folder:
-   `powershell -ExecutionPolicy Bypass -File tools\setup-sensors.ps1`
-3. Turn on the **Sensors** switch on the Hardware tab.
-
-The reader only reads: it never changes fan speeds, clocks or power limits and opens no network port. Run the setup again
-after updating LibreHardwareMonitor or PawnIO; `-Remove` takes it away again.
+`Praetorium.exe` takes the same words; in PowerShell, `.\Praetorium.exe --selftest | Out-Host` shows what it prints.
 
 ## Where it keeps things
-Next to `hub.py`: `hub-settings.json` (alert limits and switches), `profiles.json` (your profile settings, made when you
-first save one) and `logs\` (one CSV a day per kind of reading, request and agent logs, llama-server logs). Old daily logs
-are cleaned up only after you allow it once (`python -m hub.cleanup` shows what would go). None of it leaves your PC;
+In the `data` folder beside `Praetorium.exe` (in `%LOCALAPPDATA%\Praetorium` if that folder can't be written to), or next to
+`hub.py` when run from the source: `hub-settings.json` (alert limits and switches), `profiles.json` (your profile settings, made when you
+first save one) and `logs\` (one CSV a day per kind of reading, request and agent logs, llama-server logs). The logs
+grow by some 20 to 60 MB a day if Praetorium always runs. Old daily logs are cleaned up only after you allow it once: gear button > **Clean up old logs…** says how many files would
+go and how much space that frees, and asks first. After a yes, Praetorium keeps the last 14 days by itself (`log_keep_days` in
+`hub-settings.json`; `log_cleanup_ok` set to `false` there stops it). The History tab keeps its summary of every day. To see the list
+of files: `.\Praetorium.exe --cleanup | Out-Host` in PowerShell (from the source: `python -m hub.cleanup`). None of it leaves your PC;
 the only network traffic is to the model servers on 127.0.0.1.
 
 ## Safety
@@ -85,13 +129,17 @@ python tests\test_everyday.py
 python tests\test_history.py
 python tests\test_library.py
 python tests\test_mini.py
+python tests\test_package.py
 python tests\test_specs.py
 ```
 `python tests\golden.py OUT.txt [--against OLD.txt]` records (and compares) everything the window shows, copies and logs,
 from fake data.
 
+`python tools\build-exe.py` builds the Windows download with `Praetorium.exe` (PyInstaller) from the last commit; the top of that
+file says how to set it up once.
+
 `llm_monitor.py` (with `Start LLM Monitor.bat`) is the older stand-alone memory monitor in a browser window; `--demo`
 shows it with made-up data.
 
 ## Licence
-MIT, see `LICENSE`. Third-party programs and libraries Praetorium works with are listed in `THIRD-PARTY-NOTICES.md`.
+MIT, see `LICENSE`. What is packed into the Windows download, and the programs Praetorium works with, are listed in `THIRD-PARTY-NOTICES.md`.

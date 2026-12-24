@@ -5,7 +5,7 @@ Save writes only the fields that were changed (core.save_settings) and they appl
 import tkinter as tk
 from tkinter import ttk
 
-from .. import cards, settings, tabtext, theme
+from .. import cards, cleanup, dialogs, settings, tabtext, theme, where
 from ..pane import Pane
 from ..tabtext import GROUPS, KEYS, NOTES, WIDE, WIDE_COLUMNS, number_text, parse_all
 from .widgets import button, card
@@ -59,6 +59,13 @@ class SettingsPane(Pane):
         self.btn_defaults = button(bar, "Restore defaults", self.restore_defaults, small=False)
         self.btn_defaults.pack(side="left", padx=(8, 0))
         button(bar, "Open settings file", self.open_file, small=False).pack(side="left", padx=(8, 0))
+        self.btn_logs = button(bar, "Clean up old logs…", self.clean_logs, small=False)
+        self.btn_logs.pack(side="left", padx=(8, 0))
+        self.btn_startup = None
+        if where.FROZEN:  # nobody types --shortcut to a downloaded program
+            button(bar, "Desktop shortcut", self.desktop_shortcut, small=False).pack(side="left", padx=(8, 0))
+            self.btn_startup = button(bar, "", self.toggle_startup, small=False)
+            self.btn_startup.pack(side="left", padx=(8, 0))
         self.message = tk.Label(body, text="", bg=theme.PAGE, fg=theme.INK_2, font=theme.FONT_SMALL,
                                 anchor="w", justify="left")
         self.message.pack(fill="x", pady=(10, 0))
@@ -96,6 +103,45 @@ class SettingsPane(Pane):
         """The values in use; anything typed and not saved is dropped."""
         self._fill(self.app.core.settings)
         self._say(tabtext.SAVED_APPLY)
+        self._startup_label()
+
+    # ---- the packaged program's shortcuts
+    def _startup_label(self):
+        if self.btn_startup:
+            from .. import shortcut
+            self.startup = shortcut.startup_on()
+            self.btn_startup.configure(text=f"Start with Windows: {'on' if self.startup else 'off'}")
+
+    def _shortcut(self, work, done):
+        try:
+            work()
+        except Exception as e:  # pywin32 has errors of its own
+            self._say(f"That didn't work ({type(e).__name__}).", theme.CRITICAL)
+        else:
+            self._say(done, theme.GOOD)
+        self._startup_label()
+
+    def desktop_shortcut(self):
+        from .. import shortcut
+        self._shortcut(shortcut.create, "Praetorium is on your desktop now.")
+
+    def toggle_startup(self):
+        from .. import shortcut
+        on = not self.startup
+        self._shortcut(lambda: shortcut.set_startup(on), "Praetorium starts in the tray when you sign in to Windows." if on
+                       else "Praetorium no longer starts with Windows.")
+
+    def clean_logs(self):
+        """Says what would go and asks once; nothing is deleted or allowed without that yes."""
+        core, window = self.app.core, self.winfo_toplevel()
+        folder, values = core.cleaner.log_dir, core.settings
+        to_delete, kept = cleanup.plan(folder, values["log_keep_days"])
+        kind, text = cleanup.question(to_delete, kept, values["log_keep_days"], values["log_cleanup_ok"])
+        if kind == "nothing":
+            dialogs.showinfo(cleanup.TITLE, text, parent=window)
+        elif (dialogs.askdelete if kind == "delete" else dialogs.askallow)(cleanup.TITLE, text, parent=window):
+            fine, said = cleanup.clean(folder, to_delete, lambda: core.save_settings({"log_cleanup_ok": True}))
+            self._say(said, theme.GOOD if fine else theme.CRITICAL)
 
     def _fill(self, values):
         for key in KEYS:
