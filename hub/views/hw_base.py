@@ -8,15 +8,17 @@ from .. import cards, hwtext, theme
 from .chart import Chart
 from .widgets import ChartControls, fill, tree
 
-BLUE, TEAL, PINK, AMBER = theme.TAB_COLORS["Hardware"], "#2dd4bf", "#f472b6", "#fbbf24"
-GRAPHICS = theme.TAB_COLORS["GPU"]
 PERCENT_STEPS = [5, 10, 20, 25, 50, 100]
 MHZ_STEPS = [500, 1000, 2000, 2500, 5000]
 RATE_STEPS = [n * unit for unit in (1024, 1024 ** 2) for n in (1, 2, 5, 10, 20, 50, 100, 200, 500)] + [1024 ** 3]
 RATE_FLOOR = 100 * 1024
 DEGREE_STEPS = [5, 10, 20, 25, 50]
 RPM_STEPS = [250, 500, 1000, 2000, 5000]
-LINES = [BLUE, TEAL, PINK, AMBER, "#a3e635", "#c4b5fd", "#fb7185", "#e5e7eb"]
+
+
+def lines():
+    """Colours for charts with many lines."""
+    return [theme.TAB_COLORS["Hardware"], theme.TEAL, theme.PINK, theme.AMBER, theme.LIME, theme.LILAC, theme.CORAL, theme.CHALK]
 
 
 def degree_chart(parent, title, series):

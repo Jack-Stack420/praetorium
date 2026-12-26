@@ -602,7 +602,7 @@ class HubCore:
         if panel is None:
             from .minipanel import HOTKEY, MiniPanel
             panel = MiniPanel(s["mini_x"], s["mini_y"], s["mini_opacity"], s["mini_click_through"],
-                              HOTKEY if s["mini_hotkey"] else None)
+                              HOTKEY if s["mini_hotkey"] else None, s["color"])
         if not panel.start():
             return
         self.mini = panel
@@ -681,6 +681,22 @@ class HubCore:
         self.agents.apply_settings(self.settings)
         if hasattr(self.hardware, "apply_settings"):
             self.hardware.apply_settings(self.settings)
+
+    def set_look(self, changes):
+        """Keep the chosen {"layout": name, "color": name} (either or both) and colour the mini panel. The window has
+        changed already; returns why the choice couldn't be saved, or None."""
+        problem = None
+        try:
+            self.save_settings(changes)
+        except (OSError, ValueError) as e:
+            problem = f"It couldn't be saved ({type(e).__name__}), so Praetorium won't remember it."
+            with self.lock:
+                self.settings.update(changes)  # for this session
+        if self.mini and "color" in changes:
+            self.mini.set_colors(changes["color"])
+            if self._mini_on:
+                self.mini.set_rows(minitext.lines(self))
+        return problem
 
     def set_sensors(self, on):
         """The sensor switch. It works even if the choice can't be saved; then returns why."""

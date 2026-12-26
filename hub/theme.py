@@ -1,33 +1,31 @@
-"""The Classic look: dark, square corners, one colour per tab."""
+"""Colours, fonts and square ttk styling, one colour per tab. The values come from looks.py:
+use() sets them, so read `theme.X` when a widget is made and never keep a copy of one in a module or a default argument."""
 from tkinter import ttk
 
-PAGE = "#0d0f14"
-HEADER = "#11141b"
-SURFACE = "#161a22"  # cards
-SURFACE_2 = "#1b2029"  # tiles and fields inside a card
-BORDER = "#262c3a"
-BUTTON = "#1d2230"
-BUTTON_BORDER = "#2d3445"
-HOVER = "#262c3a"
-TIP = "#232838"  # hover cards
-INK = "#eef1f6"
-INK_2 = "#9aa3b5"  # muted
-INK_3 = "#b9c0cf"
-DISABLED = "#5b6478"
-SELECT = "#2f2752"  # selected rows, cards and text
-NEUTRAL = "#3a4152"
-GOOD = "#22c55e"
-WARNING = "#facc15"
-SERIOUS = "#fb923c"
-CRITICAL = "#ef4444"
+from . import looks
 
-# "GPU" is the Hardware tab's Graphics sub-tab
-TAB_COLORS = {"Models": "#8b5cf6", "Library": "#f472b6", "Hardware": "#60a5fa", "GPU": "#ff7a1a", "Traffic": "#22d3ee",
-              "Agents": "#a3e635", "History": "#4f46e5"}
-ACCENT = TAB_COLORS["Models"]
-# a banner's or status chip's background and edge, by the colour of its dot
-TINTS = {GOOD: ("#12251a", "#1f6b3a"), WARNING: ("#2a2410", "#6b5a12"), SERIOUS: ("#2d1d10", "#7c4a1b"),
-         CRITICAL: ("#2d1416", "#7a2a2d")}
+layout = looks.LAYOUTS[looks.DEFAULT_LAYOUT]
+layout_name = looks.DEFAULT_LAYOUT
+
+
+def use(color=None, layout=None):
+    """Take up a colour option and a layout, by name; the window is built (or built again) after it."""
+    if layout:
+        globals().update(layout=looks.LAYOUTS[layout], layout_name=layout)
+    if not color:
+        return
+    values = looks.COLORS[color]
+    tabs = {"Models": "MODELS", "Library": "LIBRARY", "Hardware": "HARDWARE", "GPU": "GPU", "Traffic": "TRAFFIC",
+            "Agents": "AGENTS", "History": "HISTORY"}  # "GPU" is the Hardware tab's Graphics sub-tab
+    light = color in looks.LIGHT
+    status = ("GOOD", "WARNING", "SERIOUS", "CRITICAL")
+    tints = looks.CLASSIC_TINTS if color == "Classic" else {
+        k: (blend(values[k], values["SURFACE"], .12), blend(values[k], values["SURFACE"], .5)) for k in status}
+    globals().update({k: v for k, v in values.items() if k not in tabs.values()},
+                     COLOR=color, IS_LIGHT=light, DARK_INK="#0d0f14" if light else values["PAGE"],
+                     TAB_COLORS={name: values[key] for name, key in tabs.items()}, ACCENT=values["MODELS"],
+                     TINTS={values[k]: tints[k] for k in status})
+
 
 FONT = ("Segoe UI", 10)
 FONT_BOLD = ("Segoe UI", 10, "bold")
@@ -39,6 +37,11 @@ FONT_BIG = ("Segoe UI", 15, "bold")
 FONT_ICON = ("Segoe MDL2 Assets", 11)
 
 
+def scale(window):
+    """1 where a point has its usual 96 pixels an inch; row heights and window sizes grow with the text."""
+    return window.winfo_fpixels("1i") / 96
+
+
 def blend(color, other, a):
     """`color` at strength `a` over `other` (Tk has no transparency)."""
     c, b = [int(color[i:i + 2], 16) for i in (1, 3, 5)], [int(other[i:i + 2], 16) for i in (1, 3, 5)]
@@ -47,7 +50,16 @@ def blend(color, other, a):
 
 def on(color):
     """The text colour on a button filled with `color`."""
-    return "#ffffff" if color in (ACCENT, TAB_COLORS["History"]) else PAGE
+    return "#ffffff" if contrast("#ffffff", color) >= 4 else DARK_INK
+
+
+def contrast(a, b):
+    def lum(c):
+        parts = [int(c[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        r, g, b = [v / 12.92 if v <= .03928 else ((v + .055) / 1.055) ** 2.4 for v in parts]
+        return .2126 * r + .7152 * g + .0722 * b
+    x, y = sorted((lum(a), lum(b)), reverse=True)
+    return (x + .05) / (y + .05)
 
 
 def _flat(style, name, background, edge, **kw):
@@ -58,7 +70,7 @@ def _flat(style, name, background, edge, **kw):
 def set_accent(root, color):
     """Colour the filled buttons for the tab that is showing."""
     s = ttk.Style(root)
-    for name in ("Accent.TButton", "SegOn.TButton", "TabOn.TButton", "SubOn.TButton"):
+    for name in ("Accent.TButton", "SegOn.TButton", "TabOn.TButton", "SubOn.TButton", "SideOn.TButton"):
         _flat(s, name, color, color, foreground=on(color))
         light = blend("#ffffff", color, .15)
         s.map(name, background=[("disabled", SURFACE), ("active", light)], lightcolor=[("active", light)],
@@ -93,6 +105,8 @@ def apply(root):
     s.configure("Sub.TButton", padding=(10, 2), font=FONT_SMALL)  # the Hardware tab's sub-tabs
     s.configure("SubOn.TButton", padding=(10, 2), font=FONT_SMALL)
     s.configure("Start.Accent.TButton", padding=(10, 6))
+    s.configure("Side.TButton", padding=(12, 8), anchor="w")  # the Sidebar layout's tabs
+    s.configure("SideOn.TButton", padding=(12, 8), anchor="w")
     s.configure("Icon.TButton", font=FONT_ICON, padding=(8, 5))
     set_accent(root, ACCENT)
 
@@ -114,7 +128,7 @@ def apply(root):
     s.configure("TSeparator", background=BORDER)
 
     s.configure("Hub.Treeview", background=SURFACE_2, fieldbackground=SURFACE_2, foreground=INK,
-                font=FONT_SMALL, rowheight=22, borderwidth=0)
+                font=FONT_SMALL, rowheight=round(22 * scale(root)), borderwidth=0)
     s.map("Hub.Treeview", background=[("selected", SELECT)], foreground=[("selected", INK)])
     s.configure("Hub.Treeview.Heading", background=SURFACE, foreground=INK_2, font=FONT_LABEL,
                 relief="flat", bordercolor=BORDER, lightcolor=SURFACE, darkcolor=SURFACE)
@@ -123,3 +137,6 @@ def apply(root):
     s.configure("Hub.TNotebook.Tab", background=SURFACE, foreground=INK_2, padding=(12, 3), font=FONT_SMALL)
     s.map("Hub.TNotebook.Tab", background=[("selected", SURFACE_2)], foreground=[("selected", INK)])
     return s
+
+
+use(looks.DEFAULT_COLOR)

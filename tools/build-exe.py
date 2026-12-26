@@ -58,7 +58,8 @@ START
   signed. Do it only if you got the zip from https://github.com/Jack-Stack420/praetorium/releases
   If Smart App Control is on, it may block Praetorium with no such choice.
 
-  A desktop icon and "Start with Windows": the gear button at the top right, then the buttons at the bottom.
+  A desktop icon and "Start with Windows": the gear button (bottom right in the Cockpit layout, top right in Classic),
+  then the buttons at the bottom of that page.
   Closing the window keeps Praetorium running beside the clock: right-click its icon there to quit.
 
 TO RUN AI MODELS you also need Ollama (https://ollama.com) or llama.cpp, and a model. Everything else works without them.

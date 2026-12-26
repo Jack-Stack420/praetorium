@@ -1,49 +1,43 @@
 """What the mini panel says, and in which colour, from readings the Hub already takes. No Tk, no win32.
 
 lines(core) gives rows of (label, [(text, colour), ...]); the panel draws the label grey on the left
-and the pieces right-aligned. Colours match the tray icons: CPU blue, GPU orange, red at a part's
-warning limit, grey "--" with no reading; VRAM amber while a model spills into shared memory.
+and the pieces right-aligned. The colours are the chosen option's (looks.mini): the CPU's and the GPU's own, red at a
+part's warning limit, grey "--" with no reading; VRAM amber while a model spills into shared memory.
 """
-from . import readout
+from . import looks, readout
 from .runner import READY, STARTING, STOPPING
-from .trayicons import COLORS, NONE_INK
 from .tuning import OVERFLOW_MB
 
-INK = (0xe5, 0xe7, 0xeb)
-LABEL = (0x9c, 0xa3, 0xaf)
-HOT = (0xf8, 0x71, 0x71)
-AMBER = (0xf5, 0x9e, 0x0b)
-GOOD = (0x4a, 0xde, 0x80)
-NONE = NONE_INK
-CPU, GPU = COLORS["cpu"], COLORS["gpu"]
+CLASSIC = looks.mini("Classic")
+INK, LABEL, HOT, AMBER, GOOD, NONE, CPU, GPU = (CLASSIC[k] for k in ("INK", "LABEL", "HOT", "AMBER", "GOOD", "NONE", "CPU", "GPU"))
 
 
-def temp(value, limit, colour):
+def temp(value, limit, colour, c):
     if value is None:
-        return "--", NONE
-    return f"{value:.0f} °C", HOT if limit and value >= limit else colour
+        return "--", c["NONE"]
+    return f"{value:.0f} °C", c["HOT"] if limit and value >= limit else colour
 
 
-def load(value, colour):
+def load(value, colour, c):
     if value is None:
-        return "--", NONE
+        return "--", c["NONE"]
     return f"{value:.0f} %", colour
 
 
-def size_pair(used_mb, total_mb, colour):
+def size_pair(used_mb, total_mb, colour, c):
     if used_mb is None or not total_mb:
-        return "--", NONE
+        return "--", c["NONE"]
     return f"{used_mb / 1024:.1f} / {total_mb / 1024:.1f} GB", colour
 
 
-def build(cpu_temp, cpu_load, gpu_temp, gpu_load, ram, vram, overflow, model, settings):
-    """ram, vram: (used MB, total MB) or None. model: (text, "ready" | "busy" | "off")."""
-    rows = [("CPU", [temp(cpu_temp, settings.get("cpu_alert_temp_c"), CPU), load(cpu_load, CPU)]),
-            ("GPU", [temp(gpu_temp, settings.get("gpu_alert_temp_c"), GPU), load(gpu_load, GPU)]),
-            ("RAM", [size_pair(*(ram or (None, None)), INK)]),
-            ("VRAM", [size_pair(*(vram or (None, None)), AMBER if overflow else INK)])]
+def build(cpu_temp, cpu_load, gpu_temp, gpu_load, ram, vram, overflow, model, settings, c=CLASSIC):
+    """ram, vram: (used MB, total MB) or None. model: (text, "ready" | "busy" | "off"). c: looks.mini()'s colours."""
+    rows = [("CPU", [temp(cpu_temp, settings.get("cpu_alert_temp_c"), c["CPU"], c), load(cpu_load, c["CPU"], c)]),
+            ("GPU", [temp(gpu_temp, settings.get("gpu_alert_temp_c"), c["GPU"], c), load(gpu_load, c["GPU"], c)]),
+            ("RAM", [size_pair(*(ram or (None, None)), c["INK"], c)]),
+            ("VRAM", [size_pair(*(vram or (None, None)), c["AMBER"] if overflow else c["INK"], c)])]
     text, kind = model
-    rows.append(("", [(text, GOOD if kind == "ready" else AMBER if kind == "busy" else LABEL)]))
+    rows.append(("", [(text, c["GOOD"] if kind == "ready" else c["AMBER"] if kind == "busy" else c["LABEL"])]))
     return rows
 
 
@@ -69,4 +63,4 @@ def lines(core):
     vram = (point["gd"], m.vram_total or 8192) if point else None
     overflow = bool(point) and readout.shared_excess(core.runner, point, procs) > OVERFLOW_MB
     return build(temps["cpu"][0], h.get("cpu"), temps["gpu"][0], g.get("util"), ram, vram, overflow,
-                 model_line(core), core.settings)
+                 model_line(core), core.settings, looks.mini(core.settings.get("color", "Classic")))

@@ -8,7 +8,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from .. import specs, theme
-from .widgets import copy_button
+from .widgets import copy_button, wraps
 
 LEFT = ("Processor", "Graphics", "Memory", "Motherboard")
 
@@ -40,7 +40,7 @@ class SpecsTab(ttk.Frame):
             label = tk.Label(column, text="", bg=theme.SURFACE, fg=theme.INK_2, font=theme.FONT_SMALL, anchor="w",
                              justify="left")
             label.pack(fill="x", pady=(0, 10))
-            label.bind("<Configure>", lambda e, w=label: w.configure(wraplength=max(200, e.width - 4)))
+            wraps(label, 200)
             self.sections[heading] = label
         self.scanning = False  # the screens are being read (golden.py waits for it)
         self._read = threading.Event()

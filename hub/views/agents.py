@@ -22,11 +22,10 @@ RUN_LAYOUT = [("ended", 90, "w", False), ("agent", 90, "w", False), ("project", 
               ("tokens", 100, "e", False), ("result", 150, "w", False)]
 RUN_COLUMNS = [(cid, heading, width, anchor, stretch)
                for (cid, width, anchor, stretch), heading in zip(RUN_LAYOUT, RUN_HEADINGS, strict=True)]
-CLAUDE, CODEX = theme.TAB_COLORS["Agents"], "#2dd4bf"
 
 
-def _label(parent, text="", font=theme.FONT_SMALL, fg=theme.INK_2, **kw):
-    return tk.Label(parent, text=text, bg=theme.SURFACE, fg=fg, font=font, anchor="w", **kw)
+def _label(parent, text="", font=theme.FONT_SMALL, fg=None, **kw):
+    return tk.Label(parent, text=text, bg=theme.SURFACE, fg=fg or theme.INK_2, font=font, anchor="w", **kw)
 
 
 class AgentsPane(Pane):
@@ -44,15 +43,15 @@ class AgentsPane(Pane):
 
         top = tk.Frame(body, bg=theme.PAGE)
         top.grid(row=0, column=0, sticky="ew")
-        for i in (0, 1):
+        for i in range(1 if theme.layout.stack else 2):
             top.columnconfigure(i, weight=1, uniform="agents")
 
-        claude = self._agent_card(top, 0, "Claude Code", CLAUDE, [
-            ("tokens", "Tokens today", CLAUDE, False), ("window", "5-hour window (est.)", CLAUDE, True),
-            ("budget", "Token budget", CLAUDE, True)])
+        claude = self._agent_card(top, 0, "Claude Code", theme.TAB_COLORS["Agents"], [
+            ("tokens", "Tokens today", theme.TAB_COLORS["Agents"], False), ("window", "5-hour window (est.)", theme.TAB_COLORS["Agents"], True),
+            ("budget", "Token budget", theme.TAB_COLORS["Agents"], True)])
         self.claude_pill, self.claude_tiles, self.claude_line = claude
-        codex = self._agent_card(top, 1, "Codex", CODEX, [
-            ("5-hour", "5-hour limit", CODEX, True), ("weekly", "Weekly limit", CODEX, True)])
+        codex = self._agent_card(top, 1, "Codex", theme.TEAL, [
+            ("5-hour", "5-hour limit", theme.TEAL, True), ("weekly", "Weekly limit", theme.TEAL, True)])
         self.codex_pill, self.codex_tiles, self.codex_line = codex
 
         inside, head = self._table_card(body, 1, "Sessions", "")
@@ -69,7 +68,7 @@ class AgentsPane(Pane):
         self.btn_copy.pack(side="right", padx=(0, 5))
         frame, self.runs = tree(inside, RUN_COLUMNS)
         frame.pack(fill="both", expand=True)
-        self.sessions.tag_configure("active", foreground=CLAUDE)
+        self.sessions.tag_configure("active", foreground=theme.TAB_COLORS["Agents"])
         self.sessions.tag_configure("closed", foreground=theme.INK_2)
         self.runs.tag_configure("bad", foreground=theme.WARNING)
 
@@ -80,7 +79,10 @@ class AgentsPane(Pane):
 
     def _agent_card(self, parent, column, name, color, tiles):
         outer, inside = card(parent, pady=8, top=color)
-        outer.grid(row=0, column=column, sticky="nsew", padx=(0 if column == 0 else 12, 0))
+        if theme.layout.stack:
+            outer.grid(row=column, column=0, sticky="nsew", pady=(0 if column == 0 else 10, 0))
+        else:
+            outer.grid(row=0, column=column, sticky="nsew", padx=(0 if column == 0 else 12, 0))
         head = tk.Frame(inside, bg=theme.SURFACE)
         head.pack(fill="x", pady=(0, 6))
         _label(head, name, theme.FONT_TITLE, theme.INK).pack(side="left")

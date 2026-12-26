@@ -4,13 +4,13 @@ Nothing is read until the tab is opened (or Refresh is pressed), or, with the Hu
 after midnight; nothing at startup. No model is loaded here."""
 import datetime as dt
 import tkinter as tk
+from tkinter import font as tkfont
 from tkinter import ttk
 
 from .. import history, theme
 from ..pane import Pane
 from .widgets import button, card, fill, tree
 
-COLOR = theme.TAB_COLORS["History"]
 NONE = "not recorded"
 ADDING = "Adding up…"
 EMPTY_DAY = "Nothing was recorded for this day."
@@ -38,14 +38,27 @@ PARTS = [("what", "", 90, "w", False), ("cpu", "CPU", 140, "e", True), ("ram", "
          ("gpu", "GPU", 90, "e", True), ("vram", "VRAM", 90, "e", True)] \
     + [(c, f"Drive {i}", 85, "e", True) for i, c in enumerate(DRIVE_COLUMNS)] \
     + [("board", "Motherboard", 90, "e", True)]
+# the same table turned on its side, for a narrow layout: a line for each part
+PARTS_DOWN = [("what", "Part", 130, "w", True), ("avg", "Average use", 130, "e", True), ("max", "Highest use", 130, "e", True),
+              ("hot", "Hottest", 170, "e", True)]
 DAYS = [(f"c{i}", name, {0: 130, 1: 120}.get(i, 100), "w" if i == 0 else "e", i == 0)
         for i, name in enumerate(history.DAY_COLUMNS)]
+
+DAYS_NARROW = [(cid, name, {0: 90, 4: 85, 5: 75}.get(i, width), *rest) for i, (cid, name, width, *rest) in enumerate(DAYS)]
 
 
 # ---- wording (no widgets)
 def day_name(day, today):
     text = f"{day:%a} {day.day} {day:%b %Y}"
     return f"Today so far ({text})" if day == today else text
+
+
+def day_width(font):
+    """A label's width, in the characters Tk counts (zeros), that fits every day_name() in `font`. Measured, so
+    it holds at any text size, and the same for every day, so the buttons beside the label stay put."""
+    first = dt.date(2028, 1, 1)  # a year has every weekday with every month and a day of two digits
+    names = (day_name(day, day) for day in (first + dt.timedelta(days=i) for i in range(366)))
+    return -(-max(map(font.measure, names)) // font.measure("0"))
 
 
 def model_rows(summary):
@@ -140,6 +153,12 @@ def part_rows(summary):
             ("Hottest", *hot)]
 
 
+def parts_down(summary):
+    """part_rows() of the parts part_columns() names, turned on its side."""
+    ids, wanted, found = [c[0] for c in PARTS], part_columns(summary)[1:], part_rows(summary)
+    return [(heading, *(row[ids.index(cid)] for row in found)) for cid, heading, *_ in PARTS if cid in wanted]
+
+
 def range_name(dates):
     first, last = dates[-1], dates[0]
     return f"{first.day} {first:%b} – {last.day} {last:%b %Y}"
@@ -180,7 +199,8 @@ class HistoryPane(Pane):
         self.btn_refresh.pack(side="right")
         self.btn_next = button(self.head, "›", lambda: self.step(1))
         self.btn_next.pack(side="right", padx=(0, 10))
-        self.when = ttk.Label(self.head, style="Card.TLabel", font=theme.FONT_BOLD, width=26, anchor="center")
+        self.when = ttk.Label(self.head, style="Card.TLabel", font=theme.FONT_BOLD, anchor="center",
+                              width=day_width(tkfont.Font(self, font=theme.FONT_BOLD)))
         self.when.pack(side="right", padx=4)
         self.btn_prev = button(self.head, "‹", lambda: self.step(-1))
         self.btn_prev.pack(side="right")
@@ -196,7 +216,8 @@ class HistoryPane(Pane):
         grid.pack(fill="both", expand=True)
         grid.columnconfigure(0, weight=3, uniform="history")
         grid.columnconfigure(1, weight=2, uniform="history")
-        for row, weight in enumerate((3, 2, 5)):
+        down = theme.layout.stack  # narrow and tall: every table gets the whole width
+        for row, weight in enumerate((3, 2, 5) + ((2,) if down else ())):
             grid.rowconfigure(row, weight=weight)
 
         def section(title, row, column=0, span=2):
@@ -209,10 +230,10 @@ class HistoryPane(Pane):
         self.note = ttk.Label(inside, style="CardMuted.TLabel")
         self.note.pack(side="bottom", anchor="w")
         self.agents = table(inside, AGENTS, 2)
-        inside, self.hardware_label = section("Hardware", 2, 0, 1)
+        inside, self.hardware_label = section("Hardware", 2, 0, 2 if down else 1)
         self.busy = table(inside, BUSY, 6, side="left")
         self.hot = table(inside, HOT, 7, side="left", padx=(8, 0))
-        inside, _ = section("Traffic", 2, 1, 1)
+        inside, _ = section("Traffic", 3) if down else section("Traffic", 2, 1, 1)
         self.traffic = ttk.Label(inside, style="CardMuted.TLabel")
         self.traffic.pack(anchor="w")
         self.programs = table(inside, PROGRAMS, 3)
@@ -220,7 +241,7 @@ class HistoryPane(Pane):
         self._draw()
 
     def _section(self, grid, title, row, column=0, span=2):
-        frame, inside = card(grid, padx=8, pady=4, top=COLOR)
+        frame, inside = card(grid, padx=8, pady=4, top=theme.TAB_COLORS["History"])
         frame.grid(row=row, column=column, columnspan=span, sticky="nsew",
                    padx=(8 if column else 0, 0), pady=(8 if row else 0, 0))
         label = ttk.Label(inside, text=title, style="Card.TLabel", font=theme.FONT_SMALL_BOLD)
@@ -239,18 +260,19 @@ class HistoryPane(Pane):
         grid = self.range = ttk.Frame(self.body, style="Card.TFrame")
         grid.columnconfigure(0, weight=7, uniform="range")
         grid.columnconfigure(1, weight=3, uniform="range")
-        grid.rowconfigure(3, weight=1)
-        inside, _ = self._section(grid, "Models", 0, 0, 1)
+        down = theme.layout.stack
+        grid.rowconfigure(4 if down else 3, weight=1)
+        inside, _ = self._section(grid, "Models", 0, 0, 2 if down else 1)
         self.total_models = self._table(inside, TOTAL_MODELS, 3)
-        inside, self.total_traffic = self._section(grid, "Traffic", 0, 1, 1)
+        inside, self.total_traffic = self._section(grid, "Traffic", *((1, 0, 2) if down else (0, 1, 1)))
         self.total_programs = self._table(inside, TOTAL_PROGRAMS, 3)
-        inside, self.total_agents_label = self._section(grid, "Agents", 1)
+        inside, self.total_agents_label = self._section(grid, "Agents", 1 + down)
         self.total_agents = self._table(inside, AGENTS, 2)
-        inside, self.total_hardware_label = self._section(grid, "Hardware", 2)
-        self.parts = self._table(inside, PARTS, 3)
-        frame, inside = card(grid, padx=8, pady=4, top=COLOR)
-        frame.grid(row=3, column=0, columnspan=2, sticky="nsew", pady=(8, 0))
-        self.day_table = self._table(inside, DAYS, 3, select=True)
+        inside, self.total_hardware_label = self._section(grid, "Hardware", 2 + down)
+        self.parts = self._table(inside, PARTS_DOWN, 8) if down else self._table(inside, PARTS, 3)
+        frame, inside = card(grid, padx=8, pady=4, top=theme.TAB_COLORS["History"])
+        frame.grid(row=3 + down, column=0, columnspan=2, sticky="nsew", pady=(8, 0))
+        self.day_table = self._table(inside, DAYS_NARROW if down else DAYS, 3, select=True)
         self.day_table.configure(cursor="hand2")
         self.day_table.bind("<ButtonRelease-1>", self._click)
 
@@ -274,6 +296,16 @@ class HistoryPane(Pane):
         (self.range if span == 1 else self.one_day).pack_forget()
         (self.one_day if span == 1 else self.range).pack(fill="both", expand=True)
         self._draw()
+
+    def kept(self):
+        """The worker goes along: it may be adding up right now, and only one may write the finished days."""
+        return self.worker, self.days, self.day, self.span, self.adding, self.error, self._built_for
+
+    def resume(self, kept):
+        self.worker, self.days, self.day, span, self.adding, self.error, self._built_for = kept
+        if self.adding and self._timer is None:
+            self._timer = self.after(100, self._poll)
+        self.set_span(span)
 
     def _click(self, event):
         if self.day_table.identify_region(event.x, event.y) == "cell":
@@ -370,8 +402,12 @@ class HistoryPane(Pane):
         self.total_agents_label.configure(text="Agents" + (f" · {note}" if note else ""))
         self.total_traffic.configure(text="Traffic" + (f" · {traffic_line(total)}" if total else ""))
         self.total_hardware_label.configure(text=open_title(total, self.span) if total else "Hardware")
-        self.parts.configure(displaycolumns=part_columns(total) if total else "#all")
-        self._fill(self.parts, part_rows(total) if total else [])
+        if theme.layout.stack:
+            self._fill(self.parts, parts_down(total) if total else [])
+        else:
+            self.parts.configure(displaycolumns=part_columns(total) if total else "#all")
+            self.parts.fit()
+            self._fill(self.parts, part_rows(total) if total else [])
         waiting = ADDING if self.adding else NONE
         fill(self.day_table, [(history.day_line(d, self.days.get(d.isoformat()), waiting), ()) for d in dates],
              keys=[d.isoformat() for d in dates])

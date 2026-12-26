@@ -9,10 +9,8 @@ from ..tabtext import gpu_detail_lines, gpu_foot, gpu_status, gpu_tiles, reading
 from .chart import Chart
 from .widgets import Banner, ChartControls, tiles_row
 
-HEAT, POWER, CLOCK, CLOCK_2, LOAD, FAN = theme.TAB_COLORS["GPU"], "#fbbf24", "#fbbf24", "#fde68a", "#f472b6", "#9aa3b5"
 STEPS = [5, 10, 20, 25, 50, 100, 250, 500, 1000, 2000, 2500, 5000]
-LEVELS = {"critical": theme.CRITICAL, "waiting": theme.INK_2, "serious": theme.SERIOUS,
-          "warning": theme.WARNING, "good": theme.GOOD}
+LEVELS = {"critical": "CRITICAL", "waiting": "INK_2", "serious": "SERIOUS", "warning": "WARNING", "good": "GOOD"}
 
 
 def _number(unit):
@@ -41,9 +39,9 @@ class GpuPane(ChartControls, Pane):
         self.banner.grid(row=0, column=0, sticky="ew")
 
         frame, self.tiles = tiles_row(body, [
-            ("temp", "Temperature", HEAT, True), ("power", "Power", HEAT, True),
-            ("gfx", "Core clock", CLOCK, False), ("mem", "Memory clock", CLOCK, False),
-            ("fan", "Fan", FAN, True), ("util", "Utilisation", LOAD, True)])
+            ("temp", "Temperature", theme.TAB_COLORS["GPU"], True), ("power", "Power", theme.TAB_COLORS["GPU"], True),
+            ("gfx", "Core clock", theme.AMBER, False), ("mem", "Memory clock", theme.AMBER, False),
+            ("fan", "Fan", theme.INK_2, True), ("util", "Utilisation", theme.PINK, True)])
         frame.grid(row=1, column=0, sticky="ew", pady=(8, 0))
 
         line = tk.Frame(body, bg=theme.SURFACE)
@@ -52,7 +50,7 @@ class GpuPane(ChartControls, Pane):
         self.throttle.grid(row=0, column=0, sticky="w")
         self.reason = tk.Label(self.throttle, text="", bg=theme.SURFACE, fg=theme.INK, font=theme.FONT_SMALL)
         self.reason.pack(side="left")
-        tk.Label(self.throttle, text="ⓘ", bg=theme.SURFACE, fg=HEAT, font=theme.FONT).pack(side="left", padx=6)
+        tk.Label(self.throttle, text="ⓘ", bg=theme.SURFACE, fg=theme.TAB_COLORS["GPU"], font=theme.FONT).pack(side="left", padx=6)
         self.details = {}  # key -> label; a line the card gives nothing for is hidden
         for row, key in enumerate(("fans", "clocks", "power", "card"), 1):
             label = self.details[key] = tk.Label(line, text="", bg=theme.SURFACE, fg=theme.INK_2,
@@ -66,12 +64,12 @@ class GpuPane(ChartControls, Pane):
         charts = tk.Frame(body, bg=theme.SURFACE)
         charts.grid(row=4, column=0, sticky="nsew")
         self.charts = [
-            _chart(charts, "Temperature", [("temp", "Core", HEAT, True)], " °C"),
-            _chart(charts, "Power", [("power", "Board power", POWER, True)], " W"),
+            _chart(charts, "Temperature", [("temp", "Core", theme.TAB_COLORS["GPU"], True)], " °C"),
+            _chart(charts, "Power", [("power", "Board power", theme.AMBER, True)], " W"),
             # the axis is narrow: "7000 MHz" would not fit, so the unit is in the title
-            _chart(charts, "Clocks (MHz)", [("gfx", "Core", CLOCK, False), ("mem", "Memory", CLOCK_2, False)],
+            _chart(charts, "Clocks (MHz)", [("gfx", "Core", theme.AMBER, False), ("mem", "Memory", theme.SAND, False)],
                    " MHz", axis_unit=""),
-            _chart(charts, "Load", [("util", "Utilisation", LOAD, True), ("fan", "Fan", FAN, False)], "%"),
+            _chart(charts, "Load", [("util", "Utilisation", theme.PINK, True), ("fan", "Fan", theme.INK_2, False)], "%"),
         ]
         for i, chart in enumerate(self.charts):
             chart.grid(row=i // 2, column=i % 2, sticky="nsew", padx=(0 if i % 2 == 0 else 10, 0),
@@ -97,7 +95,7 @@ class GpuPane(ChartControls, Pane):
     def refresh(self):
         d = self.app.gpu.data()
         level, head, detail = gpu_status(d, self.app.gpu.alert)
-        self.banner.set(LEVELS[level], head, detail)
+        self.banner.set(getattr(theme, LEVELS[level]), head, detail)
         self._tiles(d["latest"] or {})
         p = self.latest = d["latest"]
         self.csv = d["log_path"]

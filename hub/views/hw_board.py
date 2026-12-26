@@ -3,8 +3,8 @@ import tkinter as tk
 
 from .. import cards, hwtext, theme
 from .chart import Chart
-from .hw_base import LINES, RPM_STEPS, SubTab, degree_chart
-from .widgets import fill, tree
+from .hw_base import lines, RPM_STEPS, SubTab, degree_chart
+from .widgets import fill, tree, wraps
 
 
 class MotherboardTab(SubTab):
@@ -18,7 +18,7 @@ class MotherboardTab(SubTab):
         self.message = tk.Label(body, text=hwtext.NO_READINGS, bg=theme.SURFACE, fg=theme.INK_2, font=theme.FONT,
                                 anchor="w", justify="left")
         self.message.grid(row=1, column=0, sticky="ew")
-        self.message.bind("<Configure>", lambda e: self.message.configure(wraplength=max(200, e.width - 4)))
+        wraps(self.message, 200)
         tables = self.tables_row = tk.Frame(body, bg=theme.SURFACE)
         tables.grid(row=2, column=0, sticky="nsew")
         tables.rowconfigure(0, weight=1)
@@ -51,9 +51,9 @@ class MotherboardTab(SubTab):
         for chart in self.charts:
             chart.destroy()
         temps, fans = names
-        series = [(f"bt{i}", n.replace("Temperature", "Temp"), LINES[i % len(LINES)], False)
+        series = [(f"bt{i}", n.replace("Temperature", "Temp"), lines()[i % len(lines())], False)
                   for i, n in enumerate(temps)]
-        speeds = [(f"fan{i}", n, LINES[i % len(LINES)], False) for i, n in enumerate(fans)]
+        speeds = [(f"fan{i}", n, lines()[i % len(lines())], False) for i, n in enumerate(fans)]
         self.charts = [degree_chart(self.charts_row, hwtext.BOARD_CHART, series),
                        Chart(self.charts_row, "Fan speeds (RPM)", speeds, value_format=lambda v: "-" if v is None
                              else f"{v:,.0f}", axis_format=lambda v: f"{v:g}", steps=RPM_STEPS, floor=1000)]

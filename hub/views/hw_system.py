@@ -3,18 +3,16 @@ import tkinter as tk
 
 from .. import cards, hwtext, readout, theme
 from .chart import Chart, fmt
-from .hw_base import (AMBER, BLUE, MHZ_STEPS, PINK, TEAL, ProgramTable, SubTab, degree_chart, percent_chart,
-                      set_tiles, tile_specs)
-from .widgets import tiles_row
+from .hw_base import MHZ_STEPS, ProgramTable, SubTab, degree_chart, percent_chart, set_tiles, tile_specs
+from .widgets import tiles_row, wraps
 
 
 class ThreadBars(tk.Canvas):
     """One bar per logical processor, P-cores and E-cores in their own colours."""
 
-    COLORS = {"P": BLUE, "E": TEAL, "": BLUE}
-
     def __init__(self, parent):
-        super().__init__(parent, height=78, width=10, bg=theme.HEADER, highlightthickness=0)
+        self.text_h = round(15 * theme.scale(parent))
+        super().__init__(parent, height=48 + 2 * self.text_h, width=10, bg=theme.HEADER, highlightthickness=0)
         self.values, self.cores = [], []
         self.bind("<Configure>", lambda e: self.redraw())
 
@@ -38,16 +36,16 @@ class ThreadBars(tk.Canvas):
         n, width, height = len(self.values), self.winfo_width(), self.winfo_height()
         if not n or width < 50 or height < 40:
             return
-        top, bottom, step = 15, height - 15, width / n
+        top, bottom, step = self.text_h, height - self.text_h, width / n
         for i, value in enumerate(self.values):
             kind = self.kind(i)[0]
             x0, x1 = i * step + 3, (i + 1) * step - 3
             self.create_rectangle(x0, top, x1, bottom, fill=theme.SURFACE_2, outline="")
-            color = self.COLORS[kind]
+            color = theme.TEAL if kind == "E" else theme.TAB_COLORS["Hardware"]
             self.create_rectangle(x0, bottom - (bottom - top) * min(100, value) / 100, x1, bottom, fill=color,
                                   outline="")
-            self.create_text((x0 + x1) / 2, top - 7, text=f"{value:.0f}", fill=theme.INK, font=("Segoe UI", 8))
-            self.create_text((x0 + x1) / 2, height - 7, text=f"{kind}{i}", fill=color, font=("Segoe UI", 8, "bold"))
+            self.create_text((x0 + x1) / 2, top - self.text_h // 2, text=f"{value:.0f}", fill=theme.INK, font=("Segoe UI", 8))
+            self.create_text((x0 + x1) / 2, height - self.text_h // 2, text=f"{kind}{i}", fill=color, font=("Segoe UI", 8, "bold"))
 
 
 class ProcessorTab(SubTab):
@@ -57,8 +55,8 @@ class ProcessorTab(SubTab):
         super().__init__(parent, app)
         body = self.body
         frame, self.tiles = tiles_row(body, tile_specs(
-            ("cpu", BLUE, True), ("mhz", BLUE, False), ("processes", TEAL, False), ("threads", TEAL, False),
-            ("handles", TEAL, False), ("uptime", AMBER, False), ("cputemp", PINK, True), ("watts", PINK, False)))
+            ("cpu", theme.TAB_COLORS["Hardware"], True), ("mhz", theme.TAB_COLORS["Hardware"], False), ("processes", theme.TEAL, False), ("threads", theme.TEAL, False),
+            ("handles", theme.TEAL, False), ("uptime", theme.AMBER, False), ("cputemp", theme.PINK, True), ("watts", theme.PINK, False)))
         frame.grid(row=0, column=0, sticky="ew")
         self.cores_line = tk.Label(body, text="Use per thread (%)", bg=theme.SURFACE, fg=theme.INK_2,
                                    font=theme.FONT_SMALL, anchor="w")
@@ -68,22 +66,24 @@ class ProcessorTab(SubTab):
         self.core_temps = tk.Label(body, text="", bg=theme.SURFACE, fg=theme.INK_2, font=theme.FONT_SMALL,
                                    anchor="w", justify="left")
         self.core_temps.grid(row=3, column=0, sticky="ew")
-        self.core_temps.bind("<Configure>",
-                             lambda e: self.core_temps.configure(wraplength=max(200, e.width - 4)))
+        wraps(self.core_temps, 200)
         self.core_temps.grid_remove()
         self.make_bar(4)
         lower = self.lower = tk.Frame(body, bg=theme.SURFACE)
         lower.grid(row=5, column=0, sticky="nsew")
         body.rowconfigure(5, weight=1)
-        lower.rowconfigure(0, weight=1)
-        self.c_use = percent_chart(lower, "Total use", [("cpu", "All threads", BLUE, True)])
-        self.c_speed = Chart(lower, "Clock speed", [("mhz", "Speed", AMBER, False)], value_format=hwtext.ghz,
+        self.square = theme.layout.stack  # two by two: four beside each other are too narrow there
+        for row in range(1 + self.square):
+            lower.rowconfigure(row, weight=1, uniform="lower")
+        self.c_use = percent_chart(lower, "Total use", [("cpu", "All threads", theme.TAB_COLORS["Hardware"], True)])
+        self.c_speed = Chart(lower, "Clock speed", [("mhz", "Speed", theme.AMBER, False)], value_format=hwtext.ghz,
                              axis_format=lambda v: f"{v / 1000:g} GHz" if v else "0", steps=MHZ_STEPS, floor=1000)
-        self.c_temp = degree_chart(lower, "CPU temp", [("cpu_temp", "Package", PINK, True),
-                                                       ("cpu_hot", "Hottest", AMBER, False)])
+        self.c_temp = degree_chart(lower, "CPU temp", [("cpu_temp", "Package", theme.PINK, True),
+                                                       ("cpu_hot", "Hottest", theme.AMBER, False)])
         self.programs = ProgramTable(lower, app, "CPU", "CPU", lambda v: f"{v:.1f}%")
         for i, widget in enumerate((self.c_use, self.c_speed, self.c_temp, self.programs)):
-            widget.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 10, 0))
+            row, column = divmod(i, 2) if self.square else (0, i)
+            widget.grid(row=row, column=column, sticky="nsew", padx=(10 if column else 0, 0), pady=(8 if row else 0, 0))
         self.with_temps = None
         self._columns(False)
         self.tile_tips(self.tiles)
@@ -99,7 +99,9 @@ class ProcessorTab(SubTab):
         if temps == self.with_temps:
             return
         self.with_temps = temps
-        for i, weight in enumerate((3, 3, 3 if temps else 0, 2)):
+        if self.square:
+            self.programs.grid(column=1 if temps else 0, columnspan=1 if temps else 2, padx=(10 if temps else 0, 0))
+        for i, weight in enumerate((1, 1) if self.square else (3, 3, 3 if temps else 0, 2)):
             self.lower.columnconfigure(i, weight=weight, uniform="lower" if weight else "")
         for widget in (self.c_temp, self.core_temps):
             widget.grid() if temps else widget.grid_remove()
@@ -135,21 +137,21 @@ class MemoryTab(SubTab):
         self.pinned, self.model_ram = None, None
         body = self.body
         frame, self.tiles = tiles_row(body, tile_specs(
-            ("used", BLUE, True), ("avail", TEAL, True), ("cached", AMBER, True), ("commit", PINK, True),
-            ("pagefile", PINK, True), ("pinned", theme.TAB_COLORS["Models"], True), ("ramtemp", PINK, True)))
+            ("used", theme.TAB_COLORS["Hardware"], True), ("avail", theme.TEAL, True), ("cached", theme.AMBER, True), ("commit", theme.PINK, True),
+            ("pagefile", theme.PINK, True), ("pinned", theme.TAB_COLORS["Models"], True), ("ramtemp", theme.PINK, True)))
         frame.grid(row=0, column=0, sticky="ew")
         self.kit = tk.Label(body, text="", bg=theme.SURFACE, fg=theme.INK, font=theme.FONT_SMALL, anchor="w",
                             justify="left")
         self.kit.grid(row=1, column=0, sticky="ew", pady=(8, 0))
-        self.kit.bind("<Configure>", lambda e: self.kit.configure(wraplength=max(200, e.width - 4)))
+        wraps(self.kit, 200)
         self.make_bar(2)
         lower = tk.Frame(body, bg=theme.SURFACE)
         lower.grid(row=3, column=0, sticky="nsew")
         body.rowconfigure(3, weight=1)
         lower.rowconfigure(0, weight=1)
-        self.chart = Chart(lower, "System RAM", [("ram_used", "In use", BLUE, True),
-                                                 ("ram_cached", "Cached", AMBER, False),
-                                                 ("commit", "Committed", PINK, False)])
+        self.chart = Chart(lower, "System RAM", [("ram_used", "In use", theme.TAB_COLORS["Hardware"], True),
+                                                 ("ram_cached", "Cached", theme.AMBER, False),
+                                                 ("commit", "Committed", theme.PINK, False)])
         self.programs = ProgramTable(lower, app, "RAM", "RAM", lambda v: fmt(v / 1024 ** 2))
         for i, (widget, weight) in enumerate(((self.chart, 3), (self.programs, 1))):
             widget.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 10, 0))

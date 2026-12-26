@@ -6,7 +6,7 @@ from .. import cards, theme, usage
 from ..pane import Pane
 from ..tabtext import (NO_TOTALS, SHOWN, TRAFFIC_HEADINGS, request_cells as cells, requests_foot, tsv,
                        watching_line)
-from .widgets import button, card, copy_button, fill, tiles_row, tree
+from .widgets import button, card, copy_button, fill, tiles_row, tree, wraps
 
 LAYOUT = [("time", 70, "w", False), ("program", 170, "w", True), ("model", 210, "w", True),
           ("prompt", 125, "e", False), ("reply", 60, "e", False), ("read", 80, "e", False),
@@ -14,9 +14,6 @@ LAYOUT = [("time", 70, "w", False), ("program", 170, "w", True), ("model", 210, 
 # the prompt column's heading has a hover card
 COLUMNS = [(cid, heading + (" ⓘ" if cid == "prompt" else ""), width, anchor, stretch)
            for (cid, width, anchor, stretch), heading in zip(LAYOUT, TRAFFIC_HEADINGS, strict=True)]
-ACCENT = theme.TAB_COLORS["Traffic"]
-TILES = [("requests", "Requests this session", ACCENT, False), ("programs", "Programs seen", ACCENT, False),
-         ("write_tps", "Last write speed", "#a78bfa", False), ("cancelled", "Cancelled", theme.WARNING, False)]
 
 
 class TrafficPane(Pane):
@@ -28,7 +25,11 @@ class TrafficPane(Pane):
         self.rows = []
         self.totals = dict(NO_TOTALS)
         self.llama_log, self.csv = None, ""
-        frame, self.tiles = tiles_row(self.body, TILES, bg=theme.PAGE)
+        accent = theme.TAB_COLORS["Traffic"]
+        frame, self.tiles = tiles_row(self.body, [
+            ("requests", "Requests this session", accent, False), ("programs", "Programs seen", accent, False),
+            ("write_tps", "Last write speed", theme.SPEED, False), ("cancelled", "Cancelled", theme.WARNING, False)],
+            bg=theme.PAGE)
         frame.pack(fill="x")
 
         outer, inside = card(self.body)
@@ -37,22 +38,25 @@ class TrafficPane(Pane):
         head.pack(fill="x", pady=(0, 8))
         tk.Label(head, text="Requests", bg=theme.SURFACE, fg=theme.INK,
                  font=theme.FONT_TITLE).pack(side="left")
-        tk.Label(head, text="to llama-server and Ollama while Praetorium is open, newest first", bg=theme.SURFACE,
-                 fg=theme.INK_2, font=theme.FONT_SMALL).pack(side="left", padx=(10, 0), pady=(4, 0))
+        about = tk.Label(head, text="newest first" if theme.layout.stack else
+                         "to llama-server and Ollama while Praetorium is open, newest first", bg=theme.SURFACE,
+                         fg=theme.INK_2, font=theme.FONT_SMALL, anchor="w")
         self.btn_log = button(head, "Open server log", self.open_log)
         self.btn_log.pack(side="right")
         self.btn_csv = button(head, "Open requests CSV", self.open_csv)
         self.btn_csv.pack(side="right", padx=(0, 5))
         self.btn_copy = copy_button(head, "Copy table", self.table_text)
         self.btn_copy.pack(side="right", padx=(0, 5))
+        about.pack(side="left", fill="x", expand=True, padx=(10, 0), pady=(4, 0))  # last: it gives way to the buttons
 
         self.foot = ttk.Label(inside, text="", style="CardMuted.TLabel")
         self.foot.pack(side="bottom", anchor="w", pady=(6, 0))
         self.watching = ttk.Label(inside, text="", style="CardMuted.TLabel")
-        self.watching.pack(side="bottom", anchor="w", pady=(6, 0))
+        self.watching.pack(side="bottom", fill="x", pady=(6, 0))
+        wraps(self.watching, 200, 8)
         frame, self.table = tree(inside, COLUMNS)  # the style comes from theme.apply
         frame.pack(fill="both", expand=True)
-        self.table.tag_configure("running", foreground=ACCENT)
+        self.table.tag_configure("running", foreground=accent)
         self.table.tag_configure("bad", foreground=theme.WARNING)
 
         for key, tile in self.tiles.items():

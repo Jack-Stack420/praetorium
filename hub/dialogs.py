@@ -5,8 +5,7 @@ from tkinter import ttk
 from . import theme
 from .winstyle import dark_title_bar
 
-ICONS = {"info": ("ℹ", theme.ACCENT), "warning": ("⚠", theme.WARNING), "error": ("✖", theme.CRITICAL),
-         "question": ("?", theme.ACCENT)}
+ICONS = {"info": ("ℹ", "ACCENT"), "warning": ("⚠", "WARNING"), "error": ("✖", "CRITICAL"), "question": ("?", "ACCENT")}
 LONG_CHARS, LONG_LINES = 600, 10  # beyond this (e.g. a server log tail) the text gets a scroll box
 
 
@@ -27,7 +26,7 @@ class MessageDialog(tk.Toplevel):
         body = ttk.Frame(self, padding=(18, 16, 18, 14))
         body.pack(fill="both", expand=True)
         glyph, color = ICONS[icon]
-        tk.Label(body, text=glyph, fg=color, bg=theme.PAGE, font=("Segoe UI Symbol", 20)).grid(
+        tk.Label(body, text=glyph, fg=getattr(theme, color), bg=theme.PAGE, font=("Segoe UI Symbol", 20)).grid(
             row=0, column=0, sticky="n", padx=(0, 14))
         if len(text) > LONG_CHARS or text.count("\n") >= LONG_LINES:
             frame = ttk.Frame(body)

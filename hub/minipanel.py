@@ -7,8 +7,8 @@ Close. It holds the global hotkey (Ctrl+Alt+M) too. Nothing here reads hardware:
 rows with set_rows(), about once a second while it shows.
 
 Threads: the panel's thread owns the window and every field it draws from. Other threads only post
-messages to it (show, set_opacity, set_through, stop) or hand it a copy of the rows under `_lock`
-(set_rows); it never calls Tk or the Hub's services. What the user did on it arrives in `actions` (a
+messages to it (show, set_opacity, set_through, stop) or hand it a copy of the rows or the colours under
+`_lock` (set_rows, set_colors); it never calls Tk or the Hub's services. What the user did on it arrives in `actions` (a
 queue), read by the Hub's pump:
     ("toggle",) hotkey   ("hide",) Close   ("opacity", percent)   ("through", bool)
     ("moved", x, y) after a drag   ("hotkey_failed", why)
@@ -22,15 +22,13 @@ import win32api
 import win32con
 import win32gui
 
+from . import looks
 from .instance import _KEY
-from .minitext import LABEL
 
 CLASS = f"PraetoriumMini-{_KEY}"
 BASE_W, ROW_H, PAD = 172, 20, 9  # at 100 % (96 dpi)
 FONT_PX = 13
 VALUE_COL = 58  # the right edge of a row's first value, from the panel's right edge
-BACK = (0x14, 0x15, 0x18)
-EDGE = (0x37, 0x3a, 0x41)
 TOPMOST_EVERY = 3000  # ms: other always-on-top windows can push it behind
 OPACITIES = (100, 85, 70, 50)
 MOD_ALT, MOD_CONTROL, MOD_NOREPEAT = 0x1, 0x2, 0x4000
@@ -96,7 +94,7 @@ def default_spot(w):
 
 
 class MiniPanel:
-    def __init__(self, x=None, y=None, opacity=85, through=False, hotkey=HOTKEY):
+    def __init__(self, x=None, y=None, opacity=85, through=False, hotkey=HOTKEY, color="Classic"):
         self.actions = queue.Queue()
         self.hwnd = 0
         self.x, self.y = x, y
@@ -106,6 +104,7 @@ class MiniPanel:
         self.visible = False
         self.scale = 1.0
         self.paints = 0  # for tests: how often it was drawn
+        self._colors = looks.mini(color)  # of the panel itself; the rows bring their own
         self._rows = []
         self._size_rows = []  # the rows the window was last sized for
         self._font = None
@@ -132,6 +131,16 @@ class MiniPanel:
         if changed and self.hwnd:
             if resize:
                 self._post(WM_RESIZE, 0)  # on its own thread
+            try:
+                win32gui.InvalidateRect(self.hwnd, None, False)
+            except win32gui.error:
+                pass
+
+    def set_colors(self, color):
+        """The panel's own colours in another colour option."""
+        with self._lock:
+            self._colors = looks.mini(color)
+        if self.hwnd:
             try:
                 win32gui.InvalidateRect(self.hwnd, None, False)
             except win32gui.error:
@@ -340,15 +349,15 @@ class MiniPanel:
             mem = win32gui.CreateCompatibleDC(hdc)
             bitmap = win32gui.CreateCompatibleBitmap(hdc, w, h)
             old_bitmap = win32gui.SelectObject(mem, bitmap)
-            edge = win32gui.CreateSolidBrush(rgb(EDGE))
-            back = win32gui.CreateSolidBrush(rgb(BACK))
+            with self._lock:
+                rows, colors = list(self._rows), self._colors
+            edge = win32gui.CreateSolidBrush(rgb(colors["EDGE"]))
+            back = win32gui.CreateSolidBrush(rgb(colors["BACK"]))
             win32gui.FillRect(mem, (0, 0, w, h), edge)
             border = max(1, round(self.scale))
             win32gui.FillRect(mem, (border, border, w - border, h - border), back)
             old_font = win32gui.SelectObject(mem, self._font)
             win32gui.SetBkMode(mem, win32con.TRANSPARENT)
-            with self._lock:
-                rows = list(self._rows)
             s = self.scale
             pad, row_h = round(PAD * s), round(ROW_H * s)
             right_edge = w - pad
@@ -361,7 +370,7 @@ class MiniPanel:
                     win32gui.DrawText(mem, text, -1, (pad, y0, right_edge, y0 + row_h),
                                       single | win32con.DT_LEFT | win32con.DT_END_ELLIPSIS)
                     continue
-                win32gui.SetTextColor(mem, rgb(LABEL))
+                win32gui.SetTextColor(mem, rgb(colors["LABEL"]))
                 win32gui.DrawText(mem, label, -1, (pad, y0, right_edge, y0 + row_h), single | win32con.DT_LEFT)
                 edges = [right_edge] if len(pieces) == 1 else [right_edge - round(VALUE_COL * s), right_edge]
                 for (text, colour), edge_x in zip(pieces, edges):

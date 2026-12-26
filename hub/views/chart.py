@@ -63,7 +63,7 @@ class Chart(tk.Frame):
         c = self.canvas
         c.delete("all")
         W, H = c.winfo_width(), c.winfo_height()
-        left, right, top, bottom = 44, 6, 14, 18
+        left, right, top, bottom = (round(n * theme.scale(c)) for n in (44, 6, 14, 18))
         if not self.args or W < 80 or H < 50:
             return
         points, window, now, cap, cap_label, interval = self.args
@@ -126,7 +126,7 @@ class Chart(tk.Frame):
             c.create_oval(x - 4, Y(hp[key]) - 4, x + 4, Y(hp[key]) + 4, fill=color, outline=theme.HEADER, width=2)
         lines = [(hms(hp["t"]), theme.INK_2)] + [(f"{label}: {self.value_format(hp.get(key))}", color)
                                                 for key, label, color, _ in self.series]
-        items = [c.create_text(0, top + 4 + i * 14, text=s, anchor="nw", fill=col, font=FONT)
+        items = [c.create_text(0, top + 4 + i * top, text=s, anchor="nw", fill=col, font=FONT)
                  for i, (s, col) in enumerate(lines)]
         x0, y0, x1, y1 = c.bbox(*items)
         width = x1 - x0

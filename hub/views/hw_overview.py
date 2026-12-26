@@ -2,7 +2,8 @@
 import tkinter as tk
 
 from .. import cards, hwtext, theme
-from .hw_base import AMBER, BLUE, GRAPHICS, PINK, RATE_FLOOR, SubTab
+from .hw_base import RATE_FLOOR, SubTab
+from .widgets import wraps
 
 
 class Spark(tk.Canvas):
@@ -62,7 +63,7 @@ class OverTile(tk.Frame):
         self.sub = tk.Label(inside, text="", bg=theme.SURFACE_2, fg=theme.INK_3, font=theme.FONT_SMALL,
                             anchor="w", justify="left")
         self.sub.pack(fill="x")
-        self.sub.bind("<Configure>", lambda e: self.sub.configure(wraplength=max(100, e.width - 4)))
+        wraps(self.sub)
         self.spark = Spark(inside)
         self.spark.pack(fill="both", expand=True, pady=(6, 0))
         self.color = color
@@ -91,7 +92,7 @@ class OverviewTab(SubTab):
         self.area = tk.Frame(self.body, bg=theme.SURFACE)
         self.area.grid(row=1, column=0, sticky="nsew")
         self.body.rowconfigure(1, weight=1)
-        for i in range(3):
+        for i in range(theme.layout.across):
             self.area.columnconfigure(i, weight=1, uniform="over")
         self.tiles = {}  # "cpu" | "ram" | "gpu" | drive number | "net" -> OverTile
         self.shown = None  # the drive numbers built
@@ -101,18 +102,18 @@ class OverviewTab(SubTab):
         self.app.tips.hide()
         for child in self.area.winfo_children():
             child.destroy()
-        wanted = [("cpu", "Processor", BLUE, "Processor"), ("ram", "Memory", BLUE, "Memory"),
-                  ("gpu", "Graphics", GRAPHICS, "Graphics")]
-        wanted += [(n, f"Disk {n}", BLUE, "Drives") for n in numbers]
-        wanted.append(("net", "Network", BLUE, "Network"))
-        self.tiles = {}
-        rows = (len(wanted) + 2) // 3
-        for row in range(4):
+        wanted = [("cpu", "Processor", theme.TAB_COLORS["Hardware"], "Processor"), ("ram", "Memory", theme.TAB_COLORS["Hardware"], "Memory"),
+                  ("gpu", "Graphics", theme.TAB_COLORS["GPU"], "Graphics")]
+        wanted += [(n, f"Disk {n}", theme.TAB_COLORS["Hardware"], "Drives") for n in numbers]
+        wanted.append(("net", "Network", theme.TAB_COLORS["Hardware"], "Network"))
+        self.tiles, across = {}, theme.layout.across
+        rows = -(-len(wanted) // across)
+        for row in range(6):
             self.area.rowconfigure(row, weight=1 if row < rows else 0, uniform="rows" if row < rows else "")
         for i, (key, title, color, sub) in enumerate(wanted):
             tile = self.tiles[key] = OverTile(self.area, title, color, lambda s=sub: self.open_tab(s))
-            tile.grid(row=i // 3, column=i % 3, sticky="nsew", padx=(0 if i % 3 == 0 else 10, 0),
-                      pady=(0 if i < 3 else 10, 0))
+            tile.grid(row=i // across, column=i % across, sticky="nsew", padx=(0 if i % across == 0 else 10, 0),
+                      pady=(0 if i < across else 10, 0))
             self.app.tips.add(tile, lambda e, t=title: cards.overview(t))
         self.shown = numbers
 
@@ -129,19 +130,19 @@ class OverviewTab(SubTab):
         p, window = d["latest"], self.window
         points = d["points"]
         t = self.tiles
-        t["cpu"].set(hwtext.cpu_name(d), hwtext.over_processor(p), points, window, [("cpu", BLUE)], 100)
-        t["ram"].set(hwtext.RAM_NAME, hwtext.over_memory(p), points, window, [("ram_used", BLUE)],
+        t["cpu"].set(hwtext.cpu_name(d), hwtext.over_processor(p), points, window, [("cpu", theme.TAB_COLORS["Hardware"])], 100)
+        t["ram"].set(hwtext.RAM_NAME, hwtext.over_memory(p), points, window, [("ram_used", theme.TAB_COLORS["Hardware"])],
                      p.get("ram_total"))
         gpu = self.app.gpu.data()
         memory = self.app.monitor.data()
         used = memory["points"][-1]["gd"] if memory["points"] else None
         g = gpu["latest"]
         t["gpu"].set((g or {}).get("name") or hwtext.GPU_NAME, hwtext.over_graphics(g, used, memory["vram_total"]),
-                     gpu["points"], window, [("util", GRAPHICS)], 100)
+                     gpu["points"], window, [("util", theme.TAB_COLORS["GPU"])], 100)
         for number in self.shown:
             letters = p["disks"].get(number, [])
             t[number].set_title(hwtext.disk_title(number, letters))
             t[number].set(hwtext.disk_model(number, d["fixed"]), hwtext.over_disk(p, number), points, window,
-                          [(f"d{number}_busy", AMBER)], 100)
+                          [(f"d{number}_busy", theme.AMBER)], 100)
         t["net"].set(hwtext.NETWORK_NAME, hwtext.over_network(p), points, window,
-                     [("net_down", BLUE), ("net_up", PINK)], None)
+                     [("net_down", theme.TAB_COLORS["Hardware"]), ("net_up", theme.PINK)], None)

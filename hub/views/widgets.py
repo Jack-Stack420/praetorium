@@ -1,5 +1,6 @@
 """Square building blocks shared by the tabs: cards, banners, tiles, tables, copy buttons and the
 controls above a pane's charts."""
+import math
 import tkinter as tk
 from tkinter import ttk
 
@@ -28,6 +29,13 @@ def ellipsize(font, text, width):
     return text.rstrip() + "…"
 
 
+def wraps(label, least=100, less=4):
+    """`label` (which fills its place) wraps at the width it gets. It asks for no width of its own: text asking for its
+    full width and then wrapping makes the columns beside it swap a pixel for ever, at the wrong window size."""
+    label.configure(width=1)
+    label.bind("<Configure>", lambda e: label.configure(wraplength=max(least, e.width - less)))
+
+
 class Banner(tk.Frame):
     """One status line with a square dot, tinted by how serious it is."""
 
@@ -37,7 +45,7 @@ class Banner(tk.Frame):
         self.dot.pack(side="left", padx=(12, 8), pady=12, anchor="n")
         self.label = tk.Label(self, font=theme.FONT_SMALL, anchor="w", justify="left", fg=theme.INK)
         self.label.pack(side="left", fill="x", expand=True, padx=(0, 8), pady=6)
-        self.label.bind("<Configure>", lambda e: self.label.configure(wraplength=max(100, e.width - 8)))
+        wraps(self.label, less=8)
         self.set(theme.INK_2, "Waiting for data…")
 
     def set(self, color, head, detail=""):
@@ -75,7 +83,7 @@ class Tile(tk.Frame):
         self.sub = tk.Label(inside, text="", bg=theme.SURFACE_2, fg=theme.INK_2, font=("Segoe UI", 8),
                             anchor="w", justify="left")
         self.sub.pack(fill="x")
-        self.sub.bind("<Configure>", lambda e: self.sub.configure(wraplength=max(60, e.width - 4)))
+        wraps(self.sub, 60)
 
     def set(self, big, sub="", fraction=0, unit=""):
         self.big.configure(text=big)
@@ -91,25 +99,62 @@ class Tile(tk.Frame):
                                     outline="")
 
 
-def tiles_row(parent, specs, bg=theme.SURFACE):
+def tiles_row(parent, specs, bg=None):
     """specs: (key, label, colour, meter?). Returns (frame, {key: Tile}) with equal widths."""
-    frame = tk.Frame(parent, bg=bg)
-    made = {}
+    frame = tk.Frame(parent, bg=bg or theme.SURFACE)
+    made, across = {}, theme.layout.tiles
+    if len(specs) == across + 1:  # squeezed in, not alone on a second row
+        across += 1
     for i, (key, label, color, meter) in enumerate(specs):
         tile = made[key] = Tile(frame, label, color, meter)
-        tile.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 8, 0))
-        frame.columnconfigure(i, weight=1, uniform="tiles")
+        row, column = divmod(i, across)
+        tile.grid(row=row, column=column, sticky="nsew", padx=(8 if column else 0, 0), pady=(8 if row else 0, 0))
+        frame.columnconfigure(column, weight=1, uniform="tiles")
     return frame, made
 
 
 def tree(parent, columns, select=False):
     """A dark table with a scrollbar. columns: (id, heading, width, anchor, stretch)."""
+    grown = theme.scale(parent)
+    columns = [(cid, heading, round(width * grown), *rest) for cid, heading, width, *rest in columns]
     frame = tk.Frame(parent, bg=theme.SURFACE)
     table = ttk.Treeview(frame, columns=[c[0] for c in columns], show="headings", height=3,
                          style="Hub.Treeview", selectmode="browse" if select else "none")
     for cid, heading, width, anchor, stretch in columns:
         table.heading(cid, text=heading, anchor=anchor)
-        table.column(cid, width=width, minwidth=40, anchor=anchor, stretch=stretch)
+        table.column(cid, width=width, minwidth=round(40 * grown), anchor=anchor, stretch=stretch)
+
+    narrowed = False
+
+    def fit(event=None):
+        """Tk doesn't narrow columns that are too wide at first: here the stretching ones give way, then all. Call it
+        after a change of displaycolumns."""
+        nonlocal narrowed
+        room = event.width if event else table.winfo_width()
+        if room <= 1:  # not laid out yet
+            return
+        shown = [str(c) for c in table.cget("displaycolumns")]
+        widths = {c[0]: c[2] for c in columns if shown[0] == "#all" or c[0] in shown}
+        over = sum(widths.values()) - room
+        if event and over <= 0 and not narrowed:
+            return  # Tk stretches them. With other columns than before it keeps the old widths: some would be out of sight
+        narrowed = over > 0
+        soft = [c[0] for c in columns if c[4] and c[0] in widths]
+        if over <= 0:  # there is room again
+            for c in soft:
+                widths[c] += -over // len(soft)
+        for group, least in ((soft, round(106 * grown)), ([c for c in widths if c not in soft], 0), (list(widths), 0)):
+            if over > 0:
+                spare = {c: max(0, widths[c] - (least or round(widths[c] * .72))) for c in group}
+                cut = min(1, over / max(1, sum(spare.values())))
+                for c in group:
+                    widths[c] -= math.ceil(spare[c] * cut)
+                over = sum(widths.values()) - room
+        for c, width in widths.items():
+            table.column(c, width=width)
+
+    table.fit = fit
+    table.bind("<Configure>", fit, add="+")
     bar = ttk.Scrollbar(frame, orient="vertical", command=table.yview)
     table.configure(yscrollcommand=bar.set)
     bar.pack(side="right", fill="y")
@@ -196,6 +241,12 @@ class ChartControls:
         if not self.paused:
             self.refresh()
 
+    def kept(self):
+        return self.window
+
+    def resume(self, window):
+        self.set_window(window)
+
     def _tick(self):
         # sampling and alerts carry on while paused or out of sight; only the display freezes
         if not self.paused and self.winfo_viewable():
@@ -205,3 +256,32 @@ class ChartControls:
     def on_show(self):
         if not self.paused:
             self.refresh()
+
+
+class Flow(tk.Frame):
+    """Buttons beside each other that go on to a second row when the width is too small for one."""
+
+    def __init__(self, parent, gap=4, bg=None):
+        super().__init__(parent, bg=bg or theme.PAGE, height=1)
+        self.gap, self.items, self.rows = gap, [], 1
+        self.bind("<Configure>", lambda e: self.arrange(e.width))
+
+    def add(self, widget):
+        self.items.append(widget)
+        widget.bind("<Configure>", lambda e: self.arrange(self.winfo_width()), add="+")  # its text or square changed
+        self.after_idle(lambda: self.winfo_exists() and self.arrange(self.winfo_width()))
+        return widget
+
+    def arrange(self, width):
+        if width <= 1 and self.winfo_ismapped() == 0:
+            return
+        x = y = high = 0
+        self.rows = 1
+        for w in self.items:
+            wide, tall = w.winfo_reqwidth(), w.winfo_reqheight()
+            if x and x + wide > width:
+                x, y, self.rows = 0, y + high + self.gap, self.rows + 1
+            w.place(x=x, y=y)
+            x, high = x + wide + self.gap, max(high, tall)
+        if int(self.cget("height")) != y + high:
+            self.configure(height=y + high)

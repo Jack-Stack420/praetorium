@@ -1,4 +1,5 @@
-"""Main window: the header (tabs and quick actions) over one tab at a time, or the Settings page.
+"""Main window: the header (tabs and quick actions) with one tab at a time, or the Settings page. Where the header and the
+panes go is the layout's to say (theme.layout, from looks.py); every part is made once, here or in views/.
 
 To add a feature later, write a Pane subclass (see pane.py) and register it in a tab of
 HubApp.TABS - the window layout does not need to change. Shared services are made by HubCore
@@ -12,13 +13,14 @@ import tkinter as tk
 from tkinter import font as tkfont
 from tkinter import ttk
 
-from . import cards, detect, dialogs, opening, theme, where
+from . import cards, detect, dialogs, looks, opening, settings, theme, where, winstyle
 from .core import QUIT_TITLE, HubCore, HubUI
 from .hardware import HardwareMonitor
 from .icon import ICON, ensure_icons
 from .runner import IDLE, READY
 from .sampler import LOG_DIR
 from .views.agents import AgentsPane
+from .views.gauges import Gauges
 from .views.hardware import HardwarePane
 from .views.history import HistoryPane
 from .views.library import LibraryPane
@@ -32,7 +34,9 @@ from .winstyle import dark_title_bar, set_app_id
 
 SETTINGS = "Settings"  # the page behind the gear button; it has no tab
 CHIP_WIDTH = 240  # pixels for the status text, less where the header has no room for that
-CHIP_DOTS = {"ready": theme.GOOD, "busy": theme.WARNING, "off": "#6b7280"}
+SIDE_CHIP = 142  # the same with the tabs down the side
+ASIDE = 304  # pixels for the model list where it stays beside every tab
+CHIP_DOTS = {"ready": "GOOD", "busy": "WARNING", "off": "OFF"}
 FOLDER_ICON, SETTINGS_ICON = "\ue838", "\ue713"  # Segoe MDL2 Assets
 
 
@@ -50,8 +54,9 @@ class HubApp(tk.Tk, HubUI):
         set_app_id()
         super().__init__()
         self.title("Praetorium")
-        self.geometry("1100x700")
-        self.minsize(1040, 680)
+        self.scale = max(1, theme.scale(self))  # of text: 1, as Windows stretches this window itself
+        self.look_note = ""  # for the Look card: why the saved layout isn't the one shown
+        self._first_look(settings.load(core_options.get("settings_path", settings.PATH)))
         theme.apply(self)
         dark_title_bar(self)
         try:
@@ -89,21 +94,150 @@ class HubApp(tk.Tk, HubUI):
         self.core.close()
         super().destroy()
 
+    # ---- the look
+    work_areas = staticmethod(winstyle.work_areas)
+
+    def _first_look(self, saved):
+        """Take up the saved look, on the first screen its layout fits on. On none: Classic, until there is one."""
+        areas = self.work_areas()
+        area = next((a for a in areas if looks.fits(saved["layout"], winstyle.room(a), self.scale)), None)
+        layout = saved["layout"]
+        if areas and area is None and layout != looks.DEFAULT_LAYOUT:
+            self.look_note = f"{self._too_small(layout, areas[0])} So this is {looks.DEFAULT_LAYOUT}, until it fits."
+            layout = looks.DEFAULT_LAYOUT
+        theme.use(saved["color"], layout)
+        area = area or (areas[0] if areas else None)
+        wide, high = self._set_size(area)
+        if area and (area != areas[0] or high > .75 * winstyle.room(area)[1]):  # else Windows finds it a place
+            room = winstyle.room(area)
+            self.geometry(f"+{area[0] + max(0, room[0] - wide) // 2}+{area[1] + max(0, room[1] - high) // 2}")
+
+    def _too_small(self, layout, area):
+        need, room = (tuple(round(n * self.scale) for n in looks.LAYOUTS[layout].least)), winstyle.room(area)
+        return f"{layout} needs a window of {need[0]} x {need[1]}, and this screen has room for {room[0]} x {room[1]}."
+
+    def _set_size(self, area):
+        """The layout's own window size, or what the screen has room for; never under its least. Returns it."""
+        least, size = ([round(n * self.scale) for n in pair] for pair in (theme.layout.least, theme.layout.size))
+        if area:
+            size = [max(few, min(want, room)) for few, want, room in zip(least, size, winstyle.room(area))]
+        self.minsize(*least)
+        self.geometry("{}x{}".format(*size))
+        return size
+
+    def set_look(self, color=None, layout=None):
+        """Another colour option or layout: the same window, built again, and the choice is saved. The services carry on:
+        a running model, the readings and the logs don't notice. Returns why nothing was changed, or None."""
+        color, layout = (None if color == theme.COLOR else color), (None if layout == theme.layout_name else layout)
+        if not color and not layout and not self.look_note:
+            return None
+        if dialogs.current() or self.grab_current():
+            return "Answer the open question first."
+        area = None
+        if layout:
+            areas = self.work_areas(self)
+            if areas and layout != looks.DEFAULT_LAYOUT and not looks.fits(layout, winstyle.room(areas[0]), self.scale):
+                other = any(looks.fits(layout, winstyle.room(a), self.scale) for a in areas[1:])
+                return self._too_small(layout, areas[0]) + (
+                    " It fits on your other screen: move the window there first." if other else "") + " Nothing was changed."
+            area = areas[0] if areas else None
+        changes = {key: name for key, name in (("color", color), ("layout", layout)) if name}
+        if layout or not color:  # chosen by hand: also the Classic that only stood in for another layout
+            self.look_note = ""
+            changes["layout"] = layout or theme.layout_name
+        theme.use(color, layout)
+        self._rebuild()
+        if layout:
+            self._refit(area)
+        problem = self.core.set_look(changes)
+        said = " and ".join(name for name in (layout, color) if name) or theme.layout_name
+        self._look_says(problem or f"{said}: saved.", not problem)
+        return None
+
+    def _rebuild(self):
+        """Every widget made again, showing the same page. What the panes remember is in their kept()."""
+        tab, last = self.tab, self.last_tab
+        kept = {type(p): p.kept() for p in self.panes if hasattr(p, "kept")}
+        self.tips.hide()
+        old = [w for w in self.winfo_children() if not isinstance(w, tk.Toplevel)]
+        self._stop_timers(old)
+        for widget in old:
+            widget.destroy()
+        self._menu = None  # it was one of them
+        theme.apply(self)
+        dark_title_bar(self)
+        self._build()
+        self.show_tab(tab)
+        self.last_tab = last
+        for pane in self.panes:
+            if type(pane) in kept:
+                pane.resume(kept[type(pane)])
+
+    def _stop_timers(self, widgets):
+        """Cancel what these widgets and those in them still wait for with after(): destroy() leaves it to fail."""
+        gone, todo = set(), list(widgets)
+        while todo:
+            widget = todo.pop()
+            gone.update(widget._tclCommands or ())
+            todo += widget.winfo_children()
+        for timer in self.tk.splitlist(self.tk.call("after", "info")):
+            script = self.tk.splitlist(self.tk.call("after", "info", timer))[0]
+            if str(script).split(" ")[0] in gone:
+                self.tk.call("after", "cancel", timer)  # not after_cancel(): the widget drops its own command
+
+    def _refit(self, area):
+        """The new layout's window size, kept whole on the screen it is on."""
+        full = self.state() == "zoomed"
+        if full:
+            self.state("normal")
+        x, y = self.winfo_x(), self.winfo_y()
+        wide, high = self._set_size(area)
+        if area:
+            edge = winstyle.frame()
+            x = max(area[0], min(x, area[2] - wide - edge[0]))
+            y = max(area[1], min(y, area[3] - high - edge[1]))
+            self.geometry(f"+{x}+{y}")
+        if full:
+            self.update_idletasks()
+            self.state("zoomed")
+
+    def _look_says(self, text, fine):
+        for pane in self.panes:
+            if isinstance(pane, SettingsPane):
+                pane.look_says(text, fine)
+
     # ---- layout
     def _build(self):
-        header = tk.Frame(self, bg=theme.HEADER, padx=16, pady=10)
-        header.pack(fill="x")
-        self.accent_line = tk.Frame(self, height=3, bg=theme.ACCENT)
-        self.accent_line.pack(fill="x")
+        """The header's parts and the panes, placed as theme.layout says. The parts are the same in every layout."""
+        look = self.look = theme.layout
+        side, rows, beside = (look.nav == kind for kind in ("side", "two rows", "beside"))
+        root, aside = self, None
+        if beside:  # the first tab's first pane, on the left of every tab, with the Start buttons over it
+            aside = tk.Frame(root, bg=theme.HEADER, padx=12, pady=12, width=self._aside_width())
+            aside.pack(side="left", fill="y")
+            aside.pack_propagate(False)
+            tk.Frame(root, width=1, bg=theme.BORDER).pack(side="left", fill="y")
+            root = tk.Frame(self, bg=theme.PAGE)
+            root.pack(side="left", fill="both", expand=True)
+        edge = {"side": "left", "bottom": "bottom"}.get(look.nav, "top")
+        header = self.header = tk.Frame(root, bg=theme.HEADER, padx=10 if side else 16, pady=14 if side else 10)
+        self.accent_line = tk.Frame(root, bg=theme.ACCENT, **{"width" if side else "height": 3})
+        self.gauges = Gauges(root, self) if look.gauges else None
+        if self.gauges:
+            self.gauges.pack(side="top", fill="x")
+        for part in (header, self.accent_line):
+            part.pack(side=edge, fill="y" if side else "x")
         tabs = self.tab_bar = tk.Frame(header, bg=theme.HEADER)
-        tabs.pack(side="left")
-        actions = self.actions = tk.Frame(header, bg=theme.HEADER)
-        actions.pack(side="right")
+        actions = self.actions = tk.Frame(aside or header, bg=theme.HEADER)
+        tabs.pack(side="top" if side or rows else "left", fill="x" if side or rows else "none")
+        wide = side or rows or beside
+        actions.pack(side="bottom" if side else "top" if wide else "right", fill="x" if wide else "none",
+                     pady=(10 if rows else 0, 10 if beside else 0))
         self._build_actions(actions)
         header.bind("<Configure>", lambda e: self._header())
 
-        main = ttk.Frame(self, padding=(16, 14, 16, 16))
-        main.pack(fill="both", expand=True)
+        main = ttk.Frame(root, padding=(16, 14, 16, 16))
+        main.pack(side="top", fill="both", expand=True)
         main.rowconfigure(0, weight=1)
         main.columnconfigure(0, weight=1)
         self.panes = []  # of every tab
@@ -114,12 +248,23 @@ class HubApp(tk.Tk, HubUI):
         self.last_tab = self.TABS[0][0]
         for name, panes in self.TABS + [(SETTINGS, [(SettingsPane, 1)])]:
             frame = ttk.Frame(main)
-            frame.rowconfigure(0, weight=1)
             made = []
-            for col, (cls, weight) in enumerate(panes):
+            if aside and name == self.TABS[0][0]:
+                pane = panes[0][0](aside, self)
+                pane.pack(side="top", fill="both", expand=True)
+                made.append(pane)
+                panes = panes[1:]
+            for i, (cls, weight) in enumerate(panes):
                 pane = cls(frame, self)
-                pane.grid(row=0, column=col, sticky="nsew", padx=(0 if col == 0 else 12, 0))
-                frame.columnconfigure(col, weight=weight, uniform="panes")
+                at = i if look.order > 0 else len(panes) - 1 - i
+                if look.stack:
+                    pane.grid(row=at, column=0, sticky="nsew", pady=(0 if at == 0 else 12, 0))
+                    frame.rowconfigure(at, weight=weight)
+                    frame.columnconfigure(0, weight=1)
+                else:
+                    pane.grid(row=0, column=at, sticky="nsew", padx=(0 if at == 0 else 12, 0))
+                    frame.columnconfigure(at, weight=weight, uniform="panes")
+                    frame.rowconfigure(0, weight=1)
                 made.append(pane)
             self.panes.extend(made)
             self.tabs[name] = (frame, made)
@@ -127,12 +272,16 @@ class HubApp(tk.Tk, HubUI):
                 continue
             dot = self._dots[name] = tk.PhotoImage(master=self, width=12, height=8)
             dot.put(theme.TAB_COLORS.get(name, theme.ACCENT), to=(0, 0, 8, 8))
-            button = ttk.Button(tabs, text=name, style="Tab.TButton", takefocus=False, compound="left",
-                                image=dot, command=lambda n=name: self.show_tab(n))
-            button.pack(side="left", padx=(0, 4))
+            button = ttk.Button(tabs, text=name, style="Side.TButton" if side else "Tab.TButton", takefocus=False,
+                                compound="left", image=dot, command=lambda n=name: self.show_tab(n))
+            button.pack(side="top" if side else "left", fill="x" if side else "none",
+                        padx=(0, 0 if side else 4), pady=(0, 4 if side else 0))
             self.tab_buttons[name] = button
         self.show_tab(self.TABS[0][0])
         self.show_status(self.core.status_text)
+
+    def _aside_width(self):
+        return round(ASIDE * self.scale)
 
     def _build_actions(self, parent):
         chip = self.chip = tk.Frame(parent, highlightthickness=1, padx=10, pady=5)
@@ -141,18 +290,30 @@ class HubApp(tk.Tk, HubUI):
         self.status = tk.Label(chip, font=theme.FONT_SMALL, fg=theme.INK)
         self.status.pack(side="left")
         self.chip_font = tkfont.Font(font=theme.FONT_SMALL)
-        chip.pack(side="left", padx=(0, 10))
+        side, rows, beside = (self.look.nav == kind for kind in ("side", "two rows", "beside"))
+        column = side or beside  # the chip on a line of its own
+        chip.pack(side="top" if column else "left", fill="x" if column or rows else "none", expand=rows,
+                  padx=(0, 0 if column else 10), pady=(0, 6 if column else 0))
+        icons = tk.Frame(parent if side else self.header, bg=theme.HEADER) if column else parent
 
-        def add(text, command, style="TButton"):
-            b = ttk.Button(parent, text=text, style=style, command=command, takefocus=False)
-            b.pack(side="left", padx=(0, 5))
+        def add(text, command, style="TButton", where=parent):
+            b = ttk.Button(where, text=text, style=style, command=command, takefocus=False)
+            first = not [w for w in where.winfo_children() if w is not b and isinstance(w, ttk.Button)]
+            if side and where is parent:
+                b.pack(side="top", fill="x", pady=(0, 5))
+            elif column:  # shares its line with the others
+                b.pack(side="left", fill="x", expand=side or where is parent, padx=(0 if first else 5, 0))
+            else:
+                b.pack(side="left", padx=(0, 5))
             return b
 
         self.btn_start = add("Start ▾", self.start_menu, "Accent.TButton")
         self.btn_stop = add("Stop", self.core.stop)
         self.btn_chat = add("Open chat", self.open_chat)
-        self.btn_logs = add(FOLDER_ICON, self.open_logs, "Icon.TButton")
-        self.btn_settings = add(SETTINGS_ICON, self.toggle_settings, "Icon.TButton")
+        if column:
+            icons.pack(side="top" if side else "right", fill="x" if side else "none")
+        self.btn_logs = add(FOLDER_ICON, self.open_logs, "Icon.TButton", icons)
+        self.btn_settings = add(SETTINGS_ICON, self.toggle_settings, "Icon.TButton", icons)
 
         r = self.runner
         for widget, provider in (
@@ -181,8 +342,8 @@ class HubApp(tk.Tk, HubUI):
         self.paint(color, theme.NEUTRAL if name == SETTINGS else color)
         for key, button in self.tab_buttons.items():
             on = key == name
-            button.configure(style="TabOn.TButton" if on else "Tab.TButton",
-                             image="" if on else self._dots[key])
+            kind = "Side" if self.look.nav == "side" else "Tab"
+            button.configure(style=f"{kind}{'On' if on else ''}.TButton", image="" if on else self._dots[key])
         self.update_idletasks()  # map the tab before its panes look whether they are visible
         for pane in panes:
             if hasattr(pane, "on_show"):
@@ -202,6 +363,8 @@ class HubApp(tk.Tk, HubUI):
         self.after(1000, self._tick)
         if self.winfo_viewable():
             self._header()
+            if self.gauges:
+                self.gauges.refresh()
         for pane in self.panes:  # hidden or not
             if hasattr(pane, "on_tick"):
                 pane.on_tick()
@@ -210,7 +373,7 @@ class HubApp(tk.Tk, HubUI):
         text, kind = self.core.chip()
         background, edge = theme.TINTS[theme.GOOD] if kind == "ready" else (theme.SURFACE, theme.BUTTON_BORDER)
         self.chip.configure(bg=background, highlightbackground=edge, highlightcolor=edge)
-        self.chip_dot.configure(bg=CHIP_DOTS[kind])
+        self.chip_dot.configure(bg=getattr(theme, CHIP_DOTS[kind]))
         width = self._chip_room()
         # a long name is cut, never the "running 12 min" after it
         name, sep, up = text.rpartition(" · running")
@@ -224,6 +387,11 @@ class HubApp(tk.Tk, HubUI):
 
     def _chip_room(self):
         """Pixels for the status text: what the tabs and the buttons leave of the window's width."""
+        if self.look.nav in ("side", "beside"):
+            return round(SIDE_CHIP * self.scale) if self.look.nav == "side" else self._aside_width() - 60
+        if self.look.nav == "two rows":
+            others = self.actions.winfo_reqwidth() - self.chip.winfo_reqwidth()
+            return max(CHIP_WIDTH, self.winfo_width() - 32 - others - 50)
         if self.winfo_width() <= 1 or self.chip.winfo_reqwidth() <= 1:  # not laid out yet
             return CHIP_WIDTH
         buttons = self.actions.winfo_reqwidth() - self.chip.winfo_reqwidth()  # their gaps and the chip's too
@@ -375,6 +543,11 @@ def run(selftest=False, hidden=False):
             if not go:
                 return
             tray = Tray()
+    if settings.new_person():  # asked before anything is written there
+        try:
+            settings.save(looks.for_new_people([winstyle.room(a) for a in winstyle.work_areas()]))
+        except OSError:
+            pass  # it starts in Classic
     # the self-test must not run or end the sensor reader: a Hub that is open may be using it
     app = HubApp(tray=tray, mini=not selftest, **({"hardware": HardwareMonitor()} if selftest else {}))
     wrong = []
@@ -383,7 +556,9 @@ def run(selftest=False, hidden=False):
         if where.FROZEN:  # every page, not just the first
             for i, name in enumerate(list(app.tabs)):
                 app.after(300 + 250 * i, app.show_tab, name)
-        app.after(800 + (250 * len(app.tabs) if where.FROZEN else 0), app.destroy)
+            for i, name in enumerate(looks.LAYOUTS, len(app.tabs)):  # kept in the self-test's own folder
+                app.after(300 + 250 * i, app.set_look, looks.NEW_COLOR, name)
+        app.after(800 + (250 * (len(app.tabs) + len(looks.LAYOUTS)) if where.FROZEN else 0), app.destroy)
     elif hidden and app.tray and app.tray.alive:
         app.withdraw()  # before the first draw, so it doesn't flash
     app.mainloop()

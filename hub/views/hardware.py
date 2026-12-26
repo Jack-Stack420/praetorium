@@ -12,13 +12,12 @@ from tkinter import ttk
 from .. import cards, dialogs, hwtext, sensorsetup, theme
 from ..pane import Pane
 from .gpu import GpuPane
-from .hw_base import BLUE, GRAPHICS
 from .hw_board import MotherboardTab
 from .hw_io import DrivesTab, NetworkTab
 from .hw_overview import OverviewTab
 from .hw_specs import SpecsTab
 from .hw_system import MemoryTab, ProcessorTab
-from .widgets import button
+from .widgets import Flow, button
 
 
 SUBS = list(zip(hwtext.SUBS, (OverviewTab, ProcessorTab, MemoryTab, GpuPane, DrivesTab, NetworkTab,
@@ -40,18 +39,20 @@ class HardwarePane(Pane):
         self._setup = None  # the running setup window, a Popen
         if self.sensors:
             self.btn_sensors = button(bar, hwtext.switch_button(False), self.toggle_sensors)
-            self.btn_sensors.pack(side="right")
+            self.btn_sensors.pack(side="right", anchor="n")
             self.sensor_state = tk.Label(bar, text="", bg=theme.PAGE, fg=theme.INK_2, font=theme.FONT_SMALL)
-            self.sensor_state.pack(side="right", padx=(0, 8))
+            self.sensor_state.pack(side="right", anchor="n", padx=(0, 8), pady=(3, 0))
             for widget in (self.btn_sensors, self.sensor_state):
                 app.tips.add(widget, lambda e: cards.sensor_switch(*self.sensors.status()))
+        names = Flow(bar)
+        names.pack(side="left", fill="x", expand=True, anchor="n")
         self.buttons, self.subs, self._dots = {}, {}, {}
         for name, cls in SUBS:
             dot = self._dots[name] = tk.PhotoImage(master=self, width=11, height=7)
             dot.put(self.color(name), to=(0, 0, 7, 7))
-            b = ttk.Button(bar, text=name, style="Sub.TButton", takefocus=False, compound="left", image=dot,
+            b = ttk.Button(names, text=name, style="Sub.TButton", takefocus=False, compound="left", image=dot,
                            command=lambda n=name: self.show_sub(n))
-            b.pack(side="left", padx=(0, 4))
+            names.add(b)
             self.buttons[name] = b
             self.subs[name] = cls(body, app, self.show_sub) if cls is OverviewTab else cls(body, app)
         self.sub = None
@@ -108,7 +109,7 @@ class HardwarePane(Pane):
 
     @staticmethod
     def color(name):
-        return GRAPHICS if name == "Graphics" else BLUE
+        return theme.TAB_COLORS["GPU"] if name == "Graphics" else theme.TAB_COLORS["Hardware"]
 
     def accent(self):
         return self.color(self.sub)
@@ -131,6 +132,15 @@ class HardwarePane(Pane):
 
     def on_show(self):
         self.subs[self.sub].on_show()
+
+    def kept(self):
+        return self.sub, self._setup, {name: sub.kept() for name, sub in self.subs.items() if hasattr(sub, "kept")}
+
+    def resume(self, kept):
+        sub, self._setup, windows = kept
+        for name, window in windows.items():
+            self.subs[name].resume(window)
+        self.show_sub(sub)
 
     @property
     def scanning(self):

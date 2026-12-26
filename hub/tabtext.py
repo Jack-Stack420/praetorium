@@ -271,15 +271,15 @@ def agents_foot(d):
 # ---- Settings
 # (heading, colour, [(setting, label, unit)])
 GROUPS = [
-    ("GPU alert", "#ff7a1a", [("gpu_alert_temp_c", "Alert at or above", "°C"),
+    ("GPU alert", "GPU", [("gpu_alert_temp_c", "Alert at or above", "°C"),
                               ("gpu_alert_seconds", "For this long in a row", "seconds"),
                               ("gpu_alert_rearm_c", "Re-arm below", "°C")]),
-    ("Claude Code", "#a3e635", [("claude_long_run_minutes", "Long run alert after", "minutes"),
+    ("Claude Code", "Agents", [("claude_long_run_minutes", "Long run alert after", "minutes"),
                                 ("claude_token_budget", "Budget per window", "tokens")]),
-    ("Codex", "#2dd4bf", [("codex_long_run_minutes", "Long run alert after", "minutes"),
+    ("Codex", "TEAL", [("codex_long_run_minutes", "Long run alert after", "minutes"),
                           ("codex_limit_warn_pct", "Warn when a limit is at", "%"),
                           ("codex_limit_high_pct", "Warn again at", "%")]),
-    ("Heat and fan warnings", "#60a5fa", [("cpu_alert_temp_c", "Processor at or above", "°C"),
+    ("Heat and fan warnings", "Hardware", [("cpu_alert_temp_c", "Processor at or above", "°C"),
                                           ("ram_alert_temp_c", "RAM stick at or above", "°C"),
                                           ("ssd_alert_temp_c", "SSD at or above", "°C"),
                                           ("hdd_alert_temp_c", "Hard disk at or above", "°C"),

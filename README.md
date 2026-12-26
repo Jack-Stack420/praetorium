@@ -5,7 +5,7 @@ llama.cpp and Ollama models with one click, shows where your VRAM and RAM go, lo
 and Codex usage, and watches temperatures, fans and drives. Everything stays on your PC.
 
 ## Install
-1. Download **`Praetorium-0.9.1-windows.zip`** from the
+1. Download **`Praetorium-0.10.0-windows.zip`** from the
    **[Releases page](https://github.com/Jack-Stack420/praetorium/releases/latest)**.
 2. Right-click the zip > **Extract All** > **Extract**.
 3. In the folder that opens, double-click **`Praetorium.exe`**. Done: no Python, no installer.
@@ -20,7 +20,7 @@ Praetorium opens normally and everything else works. It never downloads a model 
 **Temperatures, fans and drive health** are optional: on the **Hardware** tab click **Sensors: off**, then **Set up…**, and
 say Yes when Windows asks. [What that does](#optional-temperatures-fans-and-drive-health).
 
-![The Models tab: launch profiles on the left, live VRAM and RAM on the right](docs/screenshots/models.png)
+![The Models tab: live VRAM and RAM on the left, launch profiles on the right](docs/screenshots/models.png)
 
 ## What it does
 - **Models**: every model it finds on the PC (Ollama, the Hugging Face and llama.cpp caches, usual `.gguf` folders)
@@ -38,6 +38,7 @@ say Yes when Windows asks. [What that does](#optional-temperatures-fans-and-driv
 - **History**: one day, 7 or 30 days added up from the logs.
 - **Tray and mini panel**: lives in the notification area with CPU and GPU temperature icons; a small always-on-top panel
   (Ctrl+Alt+M) shows the key numbers.
+- **Looks**: five layouts and twenty colors, seven of them light. Pick one with the gear button, on the **Look** card.
 - **Alerts**: GPU, CPU, RAM, drive and board heat, a stopped fan, drive health, and the agent alerts above, as popups or
   Windows notifications.
 
@@ -50,7 +51,8 @@ say Yes when Windows asks. [What that does](#optional-temperatures-fans-and-driv
 ## Good to know
 - **Where to keep it**: move the whole extracted folder anywhere you own, for example to `C:\Apps\Praetorium`. Keep `_internal`
   beside `Praetorium.exe`.
-- **Desktop icon and Start with Windows**: the gear button at the top right, then the buttons at the bottom. If you move the
+- **Desktop icon and Start with Windows**: the gear button (bottom right in the Cockpit layout, top right in Classic), then the
+  buttons at the bottom of that page. If you move the
   folder later, press them again.
 - **Quitting**: closing the window hides it to the tray (beside the clock); quit from the tray icon's menu.
 - **Updating**: quit Praetorium, extract the new version and start it. Your settings and history are kept apart from the program,
@@ -63,7 +65,7 @@ say Yes when Windows asks. [What that does](#optional-temperatures-fans-and-driv
   changed or deleted; once you see your history in the new version you can delete it.
 - **Smart App Control** (Windows 11), if it is on, may block programs that aren't code signed, with no "Run anyway". Then run
   Praetorium from the source (below).
-- **Checking the download**: `Get-FileHash .\Praetorium-0.9.1-windows.zip` in PowerShell shows the SHA256, which should match
+- **Checking the download**: `Get-FileHash .\Praetorium-0.10.0-windows.zip` in PowerShell shows the SHA256, which should match
   the release page.
 - **Uninstalling**: turn **Start with Windows** off, quit, and delete the program's folder, the desktop icon, and
   `%LOCALAPPDATA%\Praetorium` (your settings and history: keep it if you may come back; paste that into Explorer's address bar to
@@ -140,6 +142,7 @@ python tests\test_everyday.py
 python tests\test_history.py
 python tests\test_library.py
 python tests\test_logs.py
+python tests\test_looks.py
 python tests\test_mini.py
 python tests\test_olddata.py
 python tests\test_package.py

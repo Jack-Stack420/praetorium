@@ -10,7 +10,8 @@ import os
 import shutil
 import tempfile
 
-from .where import DATA
+from . import looks
+from .where import DATA, OURS
 
 PATH = os.path.join(DATA, "hub-settings.json")
 DEFAULTS = {
@@ -39,8 +40,11 @@ DEFAULTS = {
     "mini_opacity": 85,  # percent, 30-100
     "mini_click_through": False,  # clicks go through it to what is underneath
     "mini_hotkey": True,  # Ctrl+Alt+M shows and hides it
+    "layout": looks.DEFAULT_LAYOUT,  # Settings > Look, names from looks.py. A file without them is from before there was
+    "color": looks.DEFAULT_COLOR,  # a choice and stays Classic; somebody new gets new_person()'s
 }
 POSITIONS = ("mini_x", "mini_y")  # whole screen pixels, may be below 0 (a screen left of or above the main one)
+LOOKS = {"layout": looks.LAYOUTS, "color": looks.COLORS}
 POSITIVE = ("gpu_alert_seconds", "gpu_alert_rearm_c", "heat_alert_seconds", "log_keep_days")  # 0 would mean nothing
 
 
@@ -49,6 +53,8 @@ def valid(key, value):
     default = DEFAULTS[key]
     if key in POSITIONS:
         return value is None or (isinstance(value, int) and not isinstance(value, bool) and abs(value) < 100000)
+    if key in LOOKS:
+        return isinstance(value, str) and value in LOOKS[key]
     if key == "mini_opacity":
         return isinstance(value, int) and not isinstance(value, bool) and 30 <= value <= 100
     if isinstance(default, bool):
@@ -106,6 +112,17 @@ def save(changes, path=PATH):
     saved.update(changes)
     _write(path, saved)
     return load(path)
+
+
+def new_person(folder=DATA):
+    """True if Praetorium was never used with this data folder: nothing of ours is in it, not even the note that older
+    data was found and not wanted (where.RECORD). Ask before anything is written there."""
+    try:
+        return not {name.lower() for name in os.listdir(folder)} & (OURS | {"chat-profile"})
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
 
 
 def _write(path, values):

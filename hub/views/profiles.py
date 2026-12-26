@@ -71,7 +71,8 @@ class ProfileCard(tk.Frame):
         for w in (self.top, self.name, self.line):
             w.configure(bg=background)
         self.line.configure(fg=theme.INK_3 if selected else theme.INK_2)
-        self.tag.configure(bg=theme.TAB_COLORS["Models"] if selected else theme.NEUTRAL, fg="#ffffff")
+        tag = theme.TAB_COLORS["Models"] if selected else theme.NEUTRAL
+        self.tag.configure(bg=tag, fg=theme.on(tag))
         if running and not self.dot.winfo_manager():
             self.dot.pack(side="left", padx=(0, 7), before=self.name)
         elif not running:
@@ -112,8 +113,13 @@ class ProfilesPane(Pane):
         self.btn_edit.pack(side="left", padx=6)
         self.btn_del = button(first, "Delete", self.delete, small=False)
         self.btn_del.pack(side="left")
-        second = tk.Frame(self.body, bg=theme.SURFACE)
-        second.pack(fill="x", pady=(6, 8))
+        if theme.layout.stack:  # wide enough for one line of buttons
+            first.pack_configure(pady=(10, 8))
+            second = tk.Frame(first, bg=theme.SURFACE)
+            second.pack(side="left", padx=(6, 0))
+        else:
+            second = tk.Frame(self.body, bg=theme.SURFACE)
+            second.pack(fill="x", pady=(6, 8))
         self.btn_copy = copy_button(second, "Copy command", self.command_text, small=False)
         self.btn_copy.pack(side="left")
         self.btn_log = button(second, "Open server log", self.open_log, small=False)
@@ -173,6 +179,13 @@ class ProfilesPane(Pane):
             self._paint()
             self._show()
 
+    def kept(self):
+        return self.selected_id
+
+    def resume(self, selected):
+        if selected in self.ids:
+            self.select(selected)
+
     def _step(self, by):
         if self.selected_id in self.ids:
             i = min(len(self.ids) - 1, max(0, self.ids.index(self.selected_id) + by))
@@ -191,8 +204,9 @@ class ProfilesPane(Pane):
 
     def _size_list(self):
         needed = self.inner.winfo_reqheight()
-        self.list.configure(height=min(needed, CARDS_HIGH), scrollregion=(0, 0, 0, needed))
-        if needed > CARDS_HIGH:
+        most = round(CARDS_HIGH * theme.scale(self))
+        self.list.configure(height=min(needed, most), scrollregion=(0, 0, 0, needed))
+        if needed > most:
             self.list_bar.pack(side="right", fill="y")
         else:
             self.list_bar.pack_forget()

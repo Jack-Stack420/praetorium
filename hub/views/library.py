@@ -11,7 +11,7 @@ from tkinter import ttk
 from .. import dialogs, library, removal, theme
 from ..pane import Pane
 from .profiles import ProfilesPane
-from .widgets import button, fill, tree
+from .widgets import button, fill, tree, wraps
 
 COLUMNS = [("name", "Model", 430, "w", True), ("source", "Where", 100, "w", False),
            ("size", "Size", 70, "e", False), ("used", "Used by", 200, "w", False), ("now", "Now", 75, "w", False)]
@@ -69,7 +69,7 @@ class LibraryPane(Pane):
         self.foot.pack(side="bottom", anchor="w", pady=(6, 0))
         self.info = ttk.Label(self.body, text=NONE_SELECTED, style="CardMuted.TLabel", justify="left")
         self.info.pack(side="bottom", fill="x", pady=(8, 0))
-        self.info.bind("<Configure>", lambda e: self.info.configure(wraplength=max(200, e.width - 8)))
+        wraps(self.info, 200, 8)
         self.holder, self.table = tree(self.body, COLUMNS, select=True)
         self.holder.pack(fill="both", expand=True)
         self.table.tag_configure("running", foreground=theme.GOOD)

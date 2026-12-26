@@ -610,6 +610,30 @@ class View(Logs):
         pane.step(99)
         self.assertIsNone(pane.day)
 
+    def test_every_date_fits_and_the_buttons_stay_put_at_any_text_size(self):
+        for percent in (100, 125, 150, 200):
+            root = tk.Tk()
+            self.addCleanup(root.destroy)
+            root.geometry("+-3000+0")
+            root.tk.call("tk", "scaling", 96 / 72 * percent / 100)
+            view.theme.apply(root)
+            worker = history.Worker(self.dir, profiles_path="", readers=lambda: [], clock=lambda: self.NOW)
+            pane = view.HistoryPane(root, None, worker)
+            pane.pack(fill="both", expand=True)
+            root.update()
+            width, places = pane.when.winfo_width(), set()
+            for i in range(366):
+                day = dt.date(2026, 1, 1) + dt.timedelta(days=i)
+                pane.when.configure(text=view.day_name(day, day), width=0)
+                needed = pane.when.winfo_reqwidth()
+                self.assertLessEqual(needed, width, (percent, day))
+            pane.when.configure(width=view.day_width(view.tkfont.Font(root, font=view.theme.FONT_BOLD)))
+            for text in (view.day_name(DAY, DAY), view.day_name(DAY, None)):
+                pane.when.configure(text=text)
+                root.update()
+                places.add((pane.btn_prev.winfo_x(), pane.btn_next.winfo_x(), pane.when.winfo_width()))
+            self.assertEqual(len(places), 1, percent)
+
 
 class Range(Logs):
     NOW = dt.datetime(2026, 3, 11, 12).timestamp()

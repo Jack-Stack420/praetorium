@@ -1,14 +1,15 @@
-"""The Settings page behind the gear button: the numbers behind the alerts.
+"""The Settings page behind the gear button: the look (layout and colours) and the numbers behind the alerts.
 
-Save writes only the fields that were changed (core.save_settings) and they apply at once.
+A click in the Look card changes the window at once and is saved. Save writes only the number fields that were changed
+(core.save_settings) and they apply at once.
 """
 import tkinter as tk
 from tkinter import ttk
 
-from .. import cards, cleanup, dialogs, settings, tabtext, theme, where
+from .. import cards, cleanup, dialogs, looks, settings, tabtext, theme, where
 from ..pane import Pane
-from ..tabtext import GROUPS, KEYS, NOTES, WIDE, WIDE_COLUMNS, number_text, parse_all
-from .widgets import button, card
+from ..tabtext import GROUPS, KEYS, NOTES, WIDE, number_text, parse_all
+from .widgets import Flow, button, card, wraps
 
 class SettingsPane(Pane):
     card = False
@@ -25,50 +26,116 @@ class SettingsPane(Pane):
         tk.Label(top, text="Alert numbers, saved in hub-settings.json.", bg=theme.PAGE, fg=theme.INK_2,
                  font=theme.FONT_SMALL).pack(side="left", padx=(10, 0), pady=(3, 0))
 
+        self._look(body)
+        across = theme.layout.across
+
+        def shade(name):
+            return theme.TAB_COLORS.get(name) or getattr(theme, name)
+
         groups = tk.Frame(body, bg=theme.PAGE)
-        groups.pack(fill="x", pady=(12, 0))
+        groups.pack(fill="x", pady=(8, 0))
         narrow = [g for g in GROUPS if g[0] not in WIDE]
         for column, (heading, color, fields) in enumerate(narrow):
-            outer, inside = card(groups, top=color)
-            outer.grid(row=0, column=column, sticky="nsew", padx=(0 if column == 0 else 12, 0))
-            groups.columnconfigure(column, weight=1, uniform="groups")
+            color = shade(color)
+            outer, inside = card(groups, pady=9, top=color)
+            outer.grid(row=column // across, column=column % across, sticky="nsew",
+                       padx=(0 if column % across == 0 else 12, 0), pady=(8 if column >= across else 0, 0))
+            groups.columnconfigure(column % across, weight=1, uniform="groups")
             self._heading(inside, heading, color)
             for key, label, unit in fields:
-                self._field(inside, key, label, unit, color)
-            self._note(inside, heading)
+                self._field(inside, key, label, unit, color, pady=3)
+            self._note(inside, heading).pack(fill="x", pady=(5, 0))
         for row, (heading, color, fields) in enumerate((g for g in GROUPS if g[0] in WIDE), 1):
-            outer, inside = card(groups, top=color)
-            outer.grid(row=row, column=0, columnspan=len(narrow), sticky="nsew", pady=(12, 0))
+            color = shade(color)
+            outer, inside = card(groups, pady=9, top=color)
+            outer.grid(row=row + 1, column=0, columnspan=across, sticky="nsew", pady=(8, 0))
             self._heading(inside, heading, color)
             table = tk.Frame(inside, bg=theme.SURFACE)
             table.pack(fill="x")
-            for column in range(WIDE_COLUMNS):
+            for column in range(across):
                 table.columnconfigure(column, weight=1, uniform="fields")
             for i, (key, label, unit) in enumerate(fields):
                 cell = tk.Frame(table, bg=theme.SURFACE)
-                cell.grid(row=i // WIDE_COLUMNS, column=i % WIDE_COLUMNS, sticky="ew",
-                          padx=(0 if i % WIDE_COLUMNS == 0 else 24, 0))
+                cell.grid(row=i // across, column=i % across, sticky="ew",
+                          padx=(0 if i % across == 0 else 24, 0))
                 self._field(cell, key, label, unit, color, pady=2)  # tighter: 1040x680
-            self._note(inside, heading)
+            free = across - len(fields) % across
+            if len(fields) % across and free > 1:  # beside the last field, or it costs a line of its own
+                self._note(table, heading).grid(row=len(fields) // across, column=across - free, columnspan=free,
+                                                sticky="ew", padx=(24, 0))
+            else:
+                self._note(inside, heading).pack(fill="x", pady=(8, 0))
 
-        bar = tk.Frame(body, bg=theme.PAGE)
-        bar.pack(fill="x", pady=(14, 0))
+        bar = Flow(body, gap=8)
+        bar.pack(fill="x", pady=(9, 0))
         self.btn_save = ttk.Button(bar, text="Save", style="Accent.TButton", command=self.save)
-        self.btn_save.pack(side="left")
-        button(bar, "Cancel", self.back, small=False).pack(side="left", padx=(8, 0))
+        bar.add(self.btn_save)
+        bar.add(button(bar, "Cancel", self.back, small=False))
         self.btn_defaults = button(bar, "Restore defaults", self.restore_defaults, small=False)
-        self.btn_defaults.pack(side="left", padx=(8, 0))
-        button(bar, "Open settings file", self.open_file, small=False).pack(side="left", padx=(8, 0))
+        bar.add(self.btn_defaults)
+        bar.add(button(bar, "Open settings file", self.open_file, small=False))
         self.btn_logs = button(bar, "Clean up old logs…", self.clean_logs, small=False)
-        self.btn_logs.pack(side="left", padx=(8, 0))
+        bar.add(self.btn_logs)
         self.btn_startup = None
         if where.FROZEN:  # nobody types --shortcut to a downloaded program
-            button(bar, "Desktop shortcut", self.desktop_shortcut, small=False).pack(side="left", padx=(8, 0))
+            bar.add(button(bar, "Desktop shortcut", self.desktop_shortcut, small=False))
             self.btn_startup = button(bar, "", self.toggle_startup, small=False)
-            self.btn_startup.pack(side="left", padx=(8, 0))
+            bar.add(self.btn_startup)
         self.message = tk.Label(body, text="", bg=theme.PAGE, fg=theme.INK_2, font=theme.FONT_SMALL,
                                 anchor="w", justify="left")
-        self.message.pack(fill="x", pady=(10, 0))
+        self.message.pack(fill="x", pady=(6, 0))
+
+    def _look(self, body):
+        """Layout and colours: a click changes the window at once and is saved (HubApp.set_look). What it says is beside
+        the layouts, where it costs no line of its own."""
+        outer, inside = card(body, pady=6, top=theme.ACCENT)
+        outer.pack(fill="x", pady=(9, 0))
+        inside.columnconfigure(1, weight=1)
+        self.swatches = []  # kept, or Tk drops the images
+        for row, (title, names, now, key) in enumerate((("Layout", looks.LAYOUTS, theme.layout_name, "layout"),
+                                                        ("Colors", looks.COLORS, theme.COLOR, "color"))):
+            tk.Label(inside, text=title, bg=theme.SURFACE, fg=theme.INK, font=theme.FONT_BOLD, anchor="w", width=8).grid(
+                row=row, column=0, sticky="nw", pady=(3, 0))
+            line = Flow(inside, bg=theme.SURFACE) if key == "color" else tk.Frame(inside, bg=theme.SURFACE)
+            line.grid(row=row, column=1, sticky="ew", pady=2)
+            for name in names:
+                b = button(line, name, lambda k=key, n=name: self.look(**{k: n}))
+                if key == "color":
+                    image = tk.PhotoImage(master=self, width=21, height=10)
+                    c = looks.COLORS[name]
+                    image.put(c["DISABLED"], to=(0, 0, 19, 10))
+                    for i, part in enumerate(("PAGE", "MODELS", "SKY")):
+                        image.put(c[part], to=(1 + 6 * i, 1, 6 + 6 * i, 9))
+                    self.swatches.append(image)
+                    b.configure(image=image, compound="left")
+                if name == now:
+                    b.configure(style="SegOn.TButton")
+                line.add(b) if key == "color" else b.pack(side="left", padx=(0, 4), anchor="n")
+            if key == "layout":
+                beside = line
+        self.look_text = tk.Label(beside, bg=theme.SURFACE, font=theme.FONT_SMALL, anchor="w", justify="left")
+        self.look_text.pack(side="left", fill="x", expand=True, padx=(8, 0))
+        wraps(self.look_text)
+        self.look_says(self.app.look_note)
+
+    def look_says(self, text, fine=False):
+        self.look_text.configure(text=text, fg=theme.GOOD if fine else theme.WARNING)
+
+    def look(self, **choice):
+        self.app.after_idle(self._look_now, choice)  # not from the button's own click: the button goes away
+
+    def _look_now(self, choice):
+        problem = self.app.set_look(**choice)
+        if problem and self.winfo_exists():
+            self.look_says(problem)
+
+    def kept(self):
+        """What is typed and not saved yet."""
+        return {key: var.get() for key, var in self.vars.items()}
+
+    def resume(self, typed):
+        for key, text in typed.items():
+            self.vars[key].set(text)
 
     @staticmethod
     def _heading(parent, heading, color):
@@ -79,10 +146,10 @@ class SettingsPane(Pane):
     def _note(parent, heading):
         note = tk.Label(parent, text=NOTES[heading], bg=theme.SURFACE, fg=theme.INK_2, font=theme.FONT_SMALL,
                         anchor="w", justify="left")
-        note.pack(fill="x", pady=(8, 0))
-        note.bind("<Configure>", lambda e: note.configure(wraplength=max(100, e.width - 4)))
+        wraps(note)
+        return note
 
-    def _field(self, parent, key, label, unit, color, pady=5):
+    def _field(self, parent, key, label, unit, color, pady):
         row = tk.Frame(parent, bg=theme.SURFACE, pady=pady)
         row.pack(fill="x")
         name = tk.Frame(row, bg=theme.SURFACE)
@@ -148,8 +215,8 @@ class SettingsPane(Pane):
             self.vars[key].set(number_text(values[key]))
             self.entries[key].configure(style="TEntry")
 
-    def _say(self, text, color=theme.INK_2):
-        self.message.configure(text=text, fg=color)
+    def _say(self, text, color=None):
+        self.message.configure(text=text, fg=color or theme.INK_2)
 
     def restore_defaults(self):
         self._fill(settings.DEFAULTS)

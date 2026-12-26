@@ -12,10 +12,8 @@ from .chart import Chart, fmt, hms
 from .vrambar import VramBar
 from .widgets import Banner, ChartControls, fill, tiles_row, tree
 
-VRAM, SHARED, RAM, MODEL = "#8b5cf6", "#f472b6", "#38bdf8", "#c4b5fd"
-LEVELS = {"serious": theme.SERIOUS, "warning": theme.WARNING, "good": theme.GOOD}
-EVENT_ICONS = {"load": ("▲", VRAM), "unload": ("▼", theme.INK_2), "start": ("+", theme.GOOD),
-               "stop": ("×", theme.INK_2), "info": ("i", theme.INK_2)}
+EVENT_ICONS = {"load": ("▲", "VIOLET"), "unload": ("▼", "INK"), "start": ("+", "GOOD"),
+               "stop": ("×", "INK"), "info": ("i", "INK")}  # (sign, the row's colour in theme)
 
 
 class MonitorPane(ChartControls, Pane):
@@ -26,15 +24,16 @@ class MonitorPane(ChartControls, Pane):
         body = self.body
         body.columnconfigure(0, weight=1)
         body.rowconfigure(4, weight=3, minsize=140)  # charts get most of the spare height
-        body.rowconfigure(5, weight=1)
+        body.rowconfigure(5, weight=1, minsize=round(76 * theme.scale(self)) if theme.layout.stack else 0)  # two programs
 
         self.banner = Banner(body)
         self.banner.grid(row=0, column=0, sticky="ew")
 
-        frame, self.tiles = tiles_row(body, [("vram", "GPU VRAM", VRAM, True), ("shared", "Shared GPU", SHARED, True),
-                                             ("ram", "System RAM", RAM, True),
-                                             ("model", "Model runners", MODEL, False)])
-        frame.grid(row=1, column=0, sticky="ew", pady=(8, 0))
+        frame, self.tiles = tiles_row(body, [("vram", "GPU VRAM", theme.VIOLET, True), ("shared", "Shared GPU", theme.PINK, True),
+                                             ("ram", "System RAM", theme.SKY, True),
+                                             ("model", "Model runners", theme.LILAC, False)])
+        if not theme.layout.gauges:  # there these numbers stand over every tab
+            frame.grid(row=1, column=0, sticky="ew", pady=(8, 0))
         self.t_vram, self.t_shared, self.t_ram, self.t_model = self.tiles.values()  # keys as in readout
 
         usage = tk.Frame(body, bg=theme.SURFACE)
@@ -49,11 +48,11 @@ class MonitorPane(ChartControls, Pane):
         charts = tk.Frame(body, bg=theme.SURFACE)
         charts.grid(row=4, column=0, sticky="nsew")
         charts.rowconfigure(0, weight=1)
-        self.c_gpu = Chart(charts, "GPU memory", [("gd", "VRAM (all apps)", VRAM, True),
-                                                  ("mv", "Model runners", MODEL, False),
-                                                  ("gs", "Shared GPU", SHARED, False)])
-        self.c_ram = Chart(charts, "System RAM", [("ru", "RAM (all apps)", RAM, True),
-                                                  ("mr", "Model runners", MODEL, False)])
+        self.c_gpu = Chart(charts, "GPU memory", [("gd", "VRAM (all apps)", theme.VIOLET, True),
+                                                  ("mv", "Model runners", theme.LILAC, False),
+                                                  ("gs", "Shared GPU", theme.PINK, False)])
+        self.c_ram = Chart(charts, "System RAM", [("ru", "RAM (all apps)", theme.SKY, True),
+                                                  ("mr", "Model runners", theme.LILAC, False)])
         for i, chart in enumerate((self.c_gpu, self.c_ram)):
             chart.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 10, 0))
             charts.columnconfigure(i, weight=1, uniform="charts")
@@ -69,7 +68,7 @@ class MonitorPane(ChartControls, Pane):
         tabs.add(frame, text="Events")
         self.procs.tag_configure("other", foreground=theme.INK_2)
         for kind, (_, color) in EVENT_ICONS.items():
-            self.events.tag_configure(kind, foreground=color if kind in ("load", "start") else theme.INK)
+            self.events.tag_configure(kind, foreground=getattr(theme, color))
 
         self.foot = ttk.Label(body, text="", style="CardMuted.TLabel")
         self.foot.grid(row=6, column=0, sticky="w", pady=(4, 0))
@@ -114,7 +113,7 @@ class MonitorPane(ChartControls, Pane):
         excess = readout.shared_excess(self.app.runner, p, d["procs"])
         self.excess = excess
         level, head, detail = readout.status(p, V, R, excess)
-        self.banner.set(LEVELS[level], head, detail)
+        self.banner.set(getattr(theme, level.upper()), head, detail)
         made = readout.tiles(p, V, R, excess, d["procs"])
         for key, tile in self.tiles.items():
             tile.set(*made[key])

@@ -8,10 +8,10 @@ from .tuning import OVERFLOW_MB
 
 # (key, label, colour) of the running model's parts. Fixed order; categorical colours checked for
 # a dark surface.
-PARTS = [("weights", "Weights", "#8b5cf6"), ("context", "Context", "#38bdf8"),
-         ("working", "Working", "#f472b6"), ("vision", "Vision", "#a3e635"), ("other", "Other", "#fbbf24")]
-MODEL = "#c4b5fd"  # a model whose split isn't known
-OTHER_APPS, FREE = "#6b7280", "#2a3140"
+PARTS = [("weights", "Weights", "VIOLET"), ("context", "Context", "SKY"), ("working", "Working", "PINK"),
+         ("vision", "Vision", "LIME"), ("other", "Other", "AMBER")]
+MODEL = "LILAC"  # a model whose split isn't known
+OTHER_APPS, FREE = "OFF", "FREE"  # names in theme: this file has no Tk
 KIND_NAMES = {"llama": "llama.cpp", "ollama": "Ollama"}
 NO_TUNING = "No tuning results yet"
 
