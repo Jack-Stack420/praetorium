@@ -1,4 +1,4 @@
-"""Processor, memory, drive and network readings (Windows only, read-only; see winperf.py).
+"""Processor, memory, drive and network readings (read-only; see winperf.py for Windows, linux.py for Linux).
 
 HardwareMonitor samples once a second on its own thread, keeps an hour of history and writes
 logs\\hub-hardware-DATE.csv. The top-program lists, drive space and adapter state are read less
@@ -23,6 +23,7 @@ from .drivehealth import DriveHealth
 from .heat import HeatAlert
 from .sampler import LOG_DIR, stem
 from .settings import DEFAULTS
+from .system import LINUX, say
 
 MB = 1024 * 1024
 TOP_SECS = 5.0  # top programs
@@ -87,7 +88,8 @@ class HardwareMonitor:
     sensors.SensorSwitch, or None to leave the sensor reader alone."""
 
     def __init__(self, source=None, interval=1.0, history_secs=3600, log_dir=LOG_DIR, sensors=None,
-                 settings=None):
+                 settings=None, machine=None):
+        self.machine = machine  # machine.Machine; None: a desktop
         self.source, self.interval = source, interval
         self.sensors = sensors
         self.alert = HeatAlert(settings or DEFAULTS)
@@ -103,7 +105,7 @@ class HardwareMonitor:
         self.lock = threading.Lock()
         self.latest, self.error, self.log_error = None, None, None
         self.fixed = {}  # names that don't change
-        self.cores = []  # winperf.kinds_from_cores()
+        self.cores = []  # parts.kinds_from_cores()
         self.top_cpu, self.top_ram = None, None
         self.space, self.adapters = {}, {}
         self.boot = None
@@ -144,8 +146,12 @@ class HardwareMonitor:
     def run(self):
         try:
             if self.source is None:
-                from .winperf import WindowsSource
-                self.source = WindowsSource()
+                if LINUX:
+                    from .linux import LinuxSource
+                    self.source = LinuxSource()
+                else:
+                    from .winperf import WindowsSource
+                    self.source = WindowsSource()
         except Exception as e:  # e.g. pywin32 missing
             self.error = f"{type(e).__name__}: {e}"
             return
@@ -218,7 +224,7 @@ class HardwareMonitor:
         if t >= self._slow_due:
             self._slow_due = t + SLOW_SECS
             self._slow(attempt)
-        counters = attempt("Windows counters", source.counters, {}) or {}
+        counters = attempt(say("Windows counters", "drives and clock speed"), source.counters, {}) or {}
         threads = attempt("processor use", source.per_thread, []) or []
         perf = attempt("memory", source.performance, {}) or {}
         net = attempt("network", source.net_counters, {}) or {}
@@ -231,7 +237,7 @@ class HardwareMonitor:
         p = {"t": round(t, 1)}
         p["cpu"] = sum(threads) / len(threads) if threads else None
         base, speed = counters.get("base"), counters.get("perf")
-        p["mhz"] = base * speed / 100 if base and speed else None  # as Task Manager works it out
+        p["mhz"] = counters.get("mhz") or (base * speed / 100 if base and speed else None)  # as Task Manager works it out
         p["base_mhz"] = base or None
         for key in ("processes", "threads", "handles"):
             p[key] = perf.get(key)
@@ -257,6 +263,8 @@ class HardwareMonitor:
             p[f"d{number}_free"] = mb(sum(s[1] for s in sizes)) if sizes else None
 
         name = self._network(p, t, net)
+        if self.machine and self.machine.laptop and hasattr(source, "battery"):
+            p["battery"], p["plugged"], p["battery_left"] = attempt("battery", source.battery) or (None, None, None)
 
         sensors = None
         if self.sensors:
@@ -283,6 +291,8 @@ class HardwareMonitor:
 
     def _warnings(self, t, session, state, detail, reading, disks):
         self._apply_new()
+        if reading and self.machine and self.machine.fans_rest:
+            reading = dict(reading, fans=[])  # one that stops is no fault there
         with self.lock:
             # None while the drive kinds aren't read yet: which limit a drive has isn't known
             kinds = {n: d.get("kind") for n, d in (self.fixed.get("disks") or {}).items()} \
@@ -338,7 +348,7 @@ class HardwareMonitor:
 
     def _network(self, p, t, net):
         """Fill in p's rates for the adapter shown, and add to the totals. Returns its name."""
-        from .winperf import pick_adapter
+        from .parts import pick_adapter
         stats = {n: (a["up"], a["speed"]) for n, a in self.adapters.items()}
         with self.lock:
             physical = self.fixed.get("adapters") or {}

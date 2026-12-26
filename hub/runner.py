@@ -25,15 +25,24 @@ import psutil
 
 from . import chat, ollama, usage
 from .profiles import LOG_DIR, llama_command
+from .system import LINUX, say
 from .tuning import PeakTracker, log_speeds, speeds
 
 IDLE, STARTING, READY, STOPPING = "idle", "starting", "ready", "stopping"
 
 
+# where llama.cpp and Ollama are often put, but which a program started from the desktop doesn't have in its PATH
+LINUX_BIN = ("~/.local/bin", "/usr/local/bin", "/home/linuxbrew/.linuxbrew/bin", "~/llama.cpp/build/bin")
+
+
 def fresh_env():
-    """Environment with PATH re-read from the registry, so a llama-server installed
+    """Environment with PATH re-read from the registry (Linux: with the usual folders added), so a llama-server installed
     after this Hub (or its terminal) started is still found."""
     env = os.environ.copy()
+    if LINUX:
+        have = [d for d in env.get("PATH", "").split(os.pathsep) if d]
+        env["PATH"] = os.pathsep.join(have + [d for d in map(os.path.expanduser, LINUX_BIN) if d not in have])
+        return env
     parts = []
     try:
         import winreg
@@ -62,7 +71,9 @@ def default_command(profile, env):
     exe = shutil.which("llama-server", path=env["PATH"])
     if not exe:
         raise FileNotFoundError("llama.cpp is not installed on this PC (its llama-server was not found).\n"
-                                "Open PowerShell, run  winget install llama.cpp  and press Start again.")
+                                + say("Open PowerShell, run  winget install llama.cpp  and press Start again.",
+                                      "Get it from github.com/ggml-org/llama.cpp, put llama-server in ~/.local/bin and "
+                                      "press Start again."))
     cmd[0] = exe
     if not {"-lv", "--verbosity", "--log-verbosity", "-v", "--verbose", "--log-verbose"} & set(cmd):
         cmd += ["-lv", "4"]  # logs the buffer sizes the overflow check needs
@@ -145,7 +156,11 @@ def is_ollama_runner(p):
     """Ollama runs models in its own process that is also called llama-server. Recognise it by its
     executable path (still works if its parent has died) or by an `ollama` ancestor.
     Raises psutil.Error if the process can't be inspected."""
-    parts = os.path.normpath(p.exe()).lower().split(os.sep)
+    try:
+        path = p.exe()
+    except psutil.AccessDenied:  # Linux: Ollama runs as a user of its own, and tells only how it was started
+        path = (p.cmdline() or [""])[0]
+    parts = os.path.normpath(path).lower().split(os.sep)
     if "ollama" in parts[:-1]:
         return True
     return any(a.name().lower().startswith("ollama") for a in p.parents())
@@ -265,7 +280,7 @@ class Runner:
                 log.flush()
                 try:
                     proc = subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=log,
-                                            stderr=subprocess.STDOUT,
+                                            stderr=subprocess.STDOUT, start_new_session=True,  # not ended with a terminal
                                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
                 finally:
                     log.close()  # the child keeps its own handle
@@ -286,7 +301,9 @@ class Runner:
             return
         if not ollama.is_up():
             self._fail(f"Could not start {p.name}",
-                       "The Ollama service is not running. Start the Ollama app (tray icon), then try again.")
+                       "The Ollama service is not running. " + say("Start the Ollama app (tray icon), then try again.",
+                                                                  "Start it with  sudo systemctl start ollama  "
+                                                                  "(or  ollama serve), then try again."))
             return
         before = ollama_runner_pids()  # not ours: leave them out of the peaks
         with self._lock:

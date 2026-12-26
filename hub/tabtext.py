@@ -10,12 +10,14 @@ from .claude_logs import HOME as CLAUDE_HOME
 from .codex_logs import HOME as CODEX_HOME
 from .gpu import HARDWARE, LABELS as GPU_LABELS, reason_names
 from .readout import logging_to
+from .system import say
 
 
 # ---- GPU
-def gpu_status(d, alert):
+def gpu_status(d, alert, absent=()):
     """("critical" | "waiting" | "serious" | "warning" | "good", headline, detail) for the banner.
-    `d` is GpuMonitor.data(), `alert` its GpuAlert (a temperature of 0 means that rule is off)."""
+    `d` is GpuMonitor.data(), `alert` its GpuAlert (a temperature of 0 means that rule is off),
+    `absent` the readings this chip never gives."""
     p, hot = d["latest"], alert.temp
     if d["error"]:
         return "critical", "GPU readings unavailable.", d["error"] + " The rest of Praetorium is not affected."
@@ -26,7 +28,7 @@ def gpu_status(d, alert):
         return "serious", "The GPU is slowing itself down", f"({', '.join(reason_names(slow))})."
     if hot and p["temp"] is not None and p["temp"] >= hot:
         return "warning", "GPU is hot", f"({p['temp']} °C; the alert is set at {hot:g} °C)."
-    missing = [GPU_LABELS[k] for k, v in p.items() if v is None and k in GPU_LABELS]
+    missing = [GPU_LABELS[k] for k, v in p.items() if v is None and k in GPU_LABELS and k not in absent]
     if missing:
         return "warning", "Some readings failed.", "Not reported: " + ", ".join(missing) + "."
     return "good", "GPU OK.", cards.gpu_alert_text(alert)
@@ -55,6 +57,15 @@ def slowdown_line(bits):
 
 def _mhz(value):
     return f"{value:,.0f}"
+
+
+def gpu_memory(d):
+    """"8 GB VRAM"; for one inside the processor whose memory it really is. `d` is its details()."""
+    own = f"{d['vram'] / 1024 ** 3:.0f} GB"
+    if not d.get("builtin"):
+        return f"{own} VRAM"
+    more = f", up to {d['shared'] / 1024 ** 3:.0f} GB more when needed" if d.get("shared") else ""
+    return f"no memory of its own: {own} of system RAM set aside for it{more}"
 
 
 def gpu_detail_lines(detail, p):
@@ -88,13 +99,13 @@ def gpu_detail_lines(detail, p):
                                                f"{top[0]}.0 x{top[1]} max" if top else "") if x)
         card.append(pcie)
     if d.get("vram"):
-        card.append(f"{d['vram'] / 1024 ** 3:.0f} GB VRAM")
+        card.append(gpu_memory(d))
     if card:
         out.append(("card", " · ".join(card)))
     return out
 
 
-def readings_line(p):
+def readings_line(p, absent=()):
     """The current readings as one line of text."""
     def n(key, unit):
         return "-" if p[key] is None else f"{p[key]:.0f} {unit}"
@@ -102,11 +113,16 @@ def readings_line(p):
     power = "-" if p["power"] is None else f"{p['power']:.1f}"
     limit = "-" if p["limit"] is None else f"{p['limit']:.0f}"
     reasons = "-" if p["reasons"] is None else ", ".join(reason_names(p["reasons"])) or "none"
+    if absent:  # only what this chip has
+        found = (("temp", n("temp", "°C")), ("power", f"{power} W" if "limit" in absent else f"{power}/{limit} W"),
+                 ("gfx", "core " + n("gfx", "MHz")), ("mem", "memory " + n("mem", "MHz")), ("fan", "fan " + n("fan", "%")),
+                 ("util", "utilisation " + n("util", "%")), ("reasons", "throttle: " + reasons))
+        return " · ".join(text for key, text in found if key not in absent)
     return (f"{n('temp', '°C')} · {power}/{limit} W · core {n('gfx', 'MHz')} · memory {n('mem', 'MHz')} · "
             f"fan {n('fan', '%')} · utilisation {n('util', '%')} · throttle: {reasons}")
 
 
-def gpu_tiles(p):
+def gpu_tiles(p, builtin=False):
     """The six tiles from a reading: {key: {"num", "unit", "sub", "fraction"}}."""
     temp, slow, power, limit = p.get("temp"), p.get("slow_temp"), p.get("power"), p.get("limit")
     fan, util = p.get("fan"), p.get("util")
@@ -118,7 +134,7 @@ def gpu_tiles(p):
     return {
         "temp": tile(temp, "°C", f"slows down at {slow} °C" if slow else "",
                      temp / (slow or 100) if temp is not None else 0),
-        "power": tile(power, "W", f"of {limit:.0f} W limit" if limit else "",
+        "power": tile(power, "W", f"of {limit:.0f} W limit" if limit else "the whole processor" if builtin else "",
                       power / limit if power is not None and limit else 0),
         "gfx": tile(p.get("gfx"), "MHz", "graphics"),
         "mem": tile(p.get("mem"), "MHz", "memory"),
@@ -154,7 +170,7 @@ def programs(row):
 
 
 def watching_line(llama_log):
-    return ("Watching Ollama's server.log"
+    return (say("Watching Ollama's server.log", "Watching Ollama's log (the system journal, or ~/.ollama/logs/server.log)")
             + (f" and llama-server's log {os.path.basename(llama_log)}" if llama_log else
                ". No llama-server log (only a server started by Praetorium has one).")
             + "  Two programs joined by + were both connected.")
@@ -264,7 +280,7 @@ def run_cells(r, now):
 def agents_foot(d):
     """`d` is AgentMonitor.data()."""
     path = d["log_path"]
-    return d["log_error"] or (PRIVACY + (f"Logging to logs\\{os.path.basename(path)}" if path
+    return d["log_error"] or (PRIVACY + (f"Logging to logs{say(chr(92), '/')}{os.path.basename(path)}" if path
                                          else "No run has ended since Praetorium opened."))
 
 
@@ -294,8 +310,26 @@ LABELS = {key: label for _, _, fields in GROUPS for key, label, _ in fields}
 NOTES = {"GPU alert": "A temperature of 0 turns the temperature rule off; a hardware slowdown still alerts.",
          "Claude Code": "The budget counts input, cache writes and output, not cache reads. 0 = off.",
          "Codex": "0 turns that alert off.",
-         "Heat and fan warnings": "Needs the Sensors switch. 0 turns that warning off. A part warns again only "
+         "Heat and fan warnings": say("Needs the Sensors switch. ", "") + "0 turns that warning off. A part warns again only "
                                   "after cooling 5 °C below its limit."}
+
+
+def groups(machine):
+    """GROUPS without what this computer (machine.Machine) can't warn about."""
+    out = []
+    for heading, color, fields in GROUPS:
+        if heading == "GPU alert" and not machine.graphics.live:
+            continue
+        out.append((heading, color, [f for f in fields if f[0] != "fan_stop_alert_seconds" or not machine.fans_rest]))
+    return out
+
+
+def group_note(heading, machine):
+    if heading == "GPU alert" and "reasons" in machine.graphics.absent:
+        return "A temperature of 0 turns the alert off."
+    return NOTES[heading]
+
+
 SAVED_APPLY = "Saved numbers apply right away, no restart needed."
 DEFAULTS_FILLED = "The defaults are filled in. Click Save to use them."
 NOTHING_CHANGED = "Nothing had changed."

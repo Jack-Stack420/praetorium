@@ -3,7 +3,10 @@ stats line and a profile card's summary. No Tk.
 
 Numbers are in MB.
 """
+import os
+
 from .cards import fmt
+from .system import LINUX, say
 from .tuning import OVERFLOW_MB
 
 # (key, label, colour) of the running model's parts. Fixed order; categorical colours checked for
@@ -18,6 +21,8 @@ NO_TUNING = "No tuning results yet"
 
 def logging_to(path):
     """What stands under a pane about the CSV at `path`."""
+    if LINUX:
+        return f"logging to logs/{os.path.basename(path)}"
     return f"logging to logs\\{path.rsplit(chr(92), 1)[-1]}"
 
 
@@ -36,18 +41,23 @@ def pinned_ram(runner, memory):
     return max(0, point["ms"] - excess), point["mr"]
 
 
-def status(p, vram_total, ram_total, excess):
+def status(p, vram_total, ram_total, excess, graphics=None):
     """("serious" | "warning" | "good", headline, detail) for the banner. Like the web monitor,
     except that overflow means the model runners' shared memory, not counting pinned host buffers
-    (`excess`), is above OVERFLOW_MB."""
-    if excess > OVERFLOW_MB:
+    (`excess`), is above OVERFLOW_MB. `graphics` is machine.Graphics (None: a card): one inside the processor only
+    has system RAM, so there is nothing to spill out of."""
+    own_memory = graphics is None or graphics.live and not graphics.builtin
+    if own_memory and excess > OVERFLOW_MB:
         return ("serious", "VRAM is full and spilling into shared memory.",
                 "Generation will be slow. Offload fewer layers to the GPU or use a smaller context.")
-    if p["gd"] > 0.92 * vram_total:
+    if own_memory and p["gd"] > 0.92 * vram_total:
         return "warning", "VRAM nearly full", f"({fmt(p['gd'])} of {fmt(vram_total)})."
     if ram_total and p["ru"] > 0.92 * ram_total:
         return ("warning", "System RAM nearly full",
-                f"({fmt(p['ru'])} of {fmt(ram_total)}). Windows may start using the page file.")
+                f"({fmt(p['ru'])} of {fmt(ram_total)}). {say('Windows may start using the page file', 'Linux may start using the swap file')}.")
+    if not own_memory and (p["mv"] + p["ms"] > 0 or p["mr"] > 1024):
+        on_gpu = f"{fmt(p['mv'] + p['ms'])} GPU memory and " if graphics.live else ""
+        return "good", "Memory OK.", f"Model runners are using {on_gpu}{fmt(p['mr'])} RAM."
     if p["mv"] > 0 or p["mr"] > 1024:
         why = ("mostly model weights held in system RAM, not overflow" if p["ms"] - excess > OVERFLOW_MB
                else "which is normal for Vulkan while VRAM has room")
@@ -60,26 +70,38 @@ def active_names(procs):
     return sorted({r["name"] for r in procs if r["llm"] and (r["vram"] > 0 or r["ram"] > 200)})
 
 
-def tiles(p, vram_total, ram_total, excess, procs):
-    """The four tiles: {"vram" | "shared" | "ram" | "model": (big number, line under it, meter 0-1)}."""
+def tiles(p, vram_total, ram_total, excess, procs, graphics=None):
+    """The tiles (without a readable GPU only the last two are shown): {"vram" | "shared" | "ram" | "model": (big number, line under it, meter 0-1)}."""
     active = active_names(procs)
+    if graphics and graphics.builtin:
+        shared = "borrowed from system RAM when needed", p["gs"] / graphics.memory_mb[1] if graphics.memory_mb[1] else 0
+    else:
+        shared = ("includes pinned model weights" if p["ms"] - excess > OVERFLOW_MB
+                  else "VRAM overflow; should stay low"), p["gs"] / vram_total if vram_total else 0
+    names = "Active: " + ", ".join(active) if active else "No model loaded"
+    if graphics and not graphics.live:
+        model = fmt(p["mr"]), names, 0
+    else:
+        model = fmt(p["mv"]), f"on GPU · {fmt(p['mr'])} in RAM\n{names}", 0
     return {
         "vram": (fmt(p["gd"]), f"of {fmt(vram_total)} · {fmt(max(0, vram_total - p['gd']))} free",
-                 p["gd"] / vram_total),
-        "shared": (fmt(p["gs"]), "includes pinned model weights" if p["ms"] - excess > OVERFLOW_MB
-                   else "VRAM overflow; should stay low", p["gs"] / vram_total),
+                 p["gd"] / vram_total if vram_total else 0),
+        "shared": (fmt(p["gs"]), *shared),
         "ram": (fmt(p["ru"]), f"of {fmt(ram_total)} · {fmt(max(0, ram_total - p['ru']))} free",
                 p["ru"] / ram_total if ram_total else 0),
-        "model": (fmt(p["mv"]), f"on GPU · {fmt(p['mr'])} in RAM\n"
-                  + ("Active: " + ", ".join(active) if active else "No model loaded"), 0),
+        "model": model,
     }
 
 
-def stats_line(d, usage_line):
+def stats_line(d, usage_line, graphics=None):
     """The current memory numbers (Monitor.data()) as one line of text."""
     p, V, R = d["points"][-1], d["vram_total"], d["ram_total"]
-    line = (f"VRAM {fmt(p['gd'])} of {fmt(V)} · shared {fmt(p['gs'])} · RAM {fmt(p['ru'])} of {fmt(R)} · "
-            f"model runners {fmt(p['mv'])} VRAM, {fmt(p['mr'])} RAM")
+    if graphics and not graphics.live:
+        line = f"RAM {fmt(p['ru'])} of {fmt(R)} · model runners {fmt(p['mr'])} RAM"
+        return f"{line} · {usage_line}" if usage_line else line
+    name = graphics.memory_name if graphics and graphics.builtin else "VRAM"
+    line = (f"{name} {fmt(p['gd'])} of {fmt(V)} · shared {fmt(p['gs'])} · RAM {fmt(p['ru'])} of {fmt(R)} · "
+            f"model runners {fmt(p['mv'])} {name}, {fmt(p['mr'])} RAM")
     return f"{line} · {usage_line}" if usage_line else line
 
 
@@ -138,14 +160,17 @@ def context_line(usage):
     return line
 
 
-def card_line(p):
+def card_line(p, graphics=None):
     """What a profile's last tuning entry has, in one line."""
     if not p.tuning:
         return NO_TUNING
     last = p.tuning[-1]
     parts = []
-    if "vram_mb" in last:
-        parts.append(f"{last['vram_mb'] / 1024:.1f} GB VRAM")
+    if graphics and not graphics.live:
+        if last.get("ram_mb"):
+            parts.append(f"{last['ram_mb'] / 1024:.1f} GB RAM")
+    elif "vram_mb" in last:
+        parts.append(f"{last['vram_mb'] / 1024:.1f} GB {graphics.short_memory_name if graphics else 'VRAM'}")
     if "write_tps" in last:
         parts.append(f"{last['write_tps']:.1f} tok/s")
     return " · ".join(parts) or NO_TUNING

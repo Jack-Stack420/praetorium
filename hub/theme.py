@@ -3,6 +3,7 @@ use() sets them, so read `theme.X` when a widget is made and never keep a copy o
 from tkinter import ttk
 
 from . import looks
+from .system import say
 
 layout = looks.LAYOUTS[looks.DEFAULT_LAYOUT]
 layout_name = looks.DEFAULT_LAYOUT
@@ -27,14 +28,20 @@ def use(color=None, layout=None):
                      TINTS={values[k]: tints[k] for k in status})
 
 
-FONT = ("Segoe UI", 10)
-FONT_BOLD = ("Segoe UI", 10, "bold")
-FONT_TITLE = ("Segoe UI", 13, "bold")
-FONT_SMALL = ("Segoe UI", 9)
-FONT_SMALL_BOLD = ("Segoe UI", 9, "bold")
-FONT_LABEL = ("Segoe UI", 8, "bold")
-FONT_BIG = ("Segoe UI", 15, "bold")
-FONT_ICON = ("Segoe MDL2 Assets", 11)
+FAMILY = say("Segoe UI", "Ubuntu")  # families Linux doesn't have are replaced by its own choice
+MONO = say("Consolas", "DejaVu Sans Mono")
+SYMBOLS = say("Segoe UI Symbol", "DejaVu Sans")
+FONT = (FAMILY, 10)
+FONT_BOLD = (FAMILY, 10, "bold")
+FONT_TITLE = (FAMILY, 13, "bold")
+FONT_SMALL = (FAMILY, 9)
+FONT_SMALL_BOLD = (FAMILY, 9, "bold")
+FONT_LABEL = (FAMILY, 8, "bold")
+FONT_BIG = (FAMILY, 15, "bold")
+FONT_TINY = (FAMILY, 8)
+FONT_TINY_BOLD = (FAMILY, 8, "bold")
+FONT_ICON = say(("Segoe MDL2 Assets", 11), ("Noto Sans Symbols2", 12))
+FOLDER_ICON, SETTINGS_ICON = say(("\ue838", "\ue713"), ("\U0001f5c0", "\u2699"))
 
 
 def scale(window):

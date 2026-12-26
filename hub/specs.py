@@ -9,7 +9,9 @@ names its fields, so none of those is even fetched.
 """
 import ctypes
 
-from .hwtext import decimal_amount
+from .hwtext import battery, decimal_amount
+from .system import say
+from .tabtext import gpu_memory
 
 BUS = {1: "SCSI", 3: "ATA", 6: "Fibre Channel", 7: "USB", 8: "RAID", 9: "iSCSI", 10: "SAS", 11: "SATA",
        12: "SD", 13: "MMC", 17: "NVMe"}
@@ -202,13 +204,25 @@ def cpu_lines(spec, cores, base_mhz=None):
     return [name, ", ".join(counts) or DASH]
 
 
-def gpu_lines(detail):
+def gpu_lines(detail, graphics=None):
+    """`graphics` is machine.Graphics: one that can't be read is named here, with the reason."""
+    if graphics and not graphics.live:
+        return [graphics.name or "Unknown graphics chip", graphics.why, *_others(graphics)] if graphics.name or graphics.why \
+            else ["No graphics chip found."]
+    return _gpu(detail) + _others(graphics)
+
+
+def _others(graphics):
+    return [f"Also here, not read: {name}" for name in (graphics.others if graphics else ())]
+
+
+def _gpu(detail):
     d = detail or {}
     if not d.get("name"):
         return [DASH]
     second = []
     if d.get("vram"):
-        second.append(f"{d['vram'] / 1024 ** 3:.0f} GB VRAM")
+        second.append(gpu_memory(d))
     if d.get("driver"):
         second.append(f"driver {d['driver']}")
     if d.get("pcie_max"):
@@ -241,6 +255,8 @@ def ram_lines(fixed):
 def board_lines(spec):
     b, bios = spec.get("board") or {}, spec.get("bios") or {}
     model = " ".join(x for x in (b.get("maker"), b.get("model")) if x) or DASH
+    if b.get("computer"):  # Linux tells the whole computer's name too
+        model = f"{b['computer']} (board {b['model']})" if b.get("model") else b["computer"]
     version = bios.get("version")
     firmware = (f"BIOS {version}" + (f" ({bios['date']})" if bios.get("date") else "")) if version else "BIOS -"
     return [model, firmware]
@@ -259,7 +275,8 @@ def os_lines(spec):
     if not o.get("name"):
         return [DASH]
     version = ", ".join(x for x in (f"version {o['release']}" if o.get("release") else "",
-                                     f"build {o['build']}" if o.get("build") else "") if x)
+                                     f"build {o['build']}" if o.get("build") else "",
+                                     f"kernel {o['kernel']}" if o.get("kernel") else "") if x)
     return [o["name"].replace("Microsoft ", "")] + ([version] if version else [])
 
 
@@ -283,12 +300,16 @@ def display_lines(screens):
     return out
 
 
-def sections(spec, fixed, cores, gpu_detail, screens):
+def sections(spec, fixed, cores, gpu_detail, screens, machine=None, latest=None):
     """[(heading, [lines])] for the page and the Copy text."""
     spec = spec or {}
-    return [("Processor", cpu_lines(spec, cores)), ("Graphics", gpu_lines(gpu_detail)),
+    computer = []
+    if machine and machine.laptop:
+        charge = battery(latest or {})
+        computer = [("Computer", ["Laptop" + (f", {charge}" if charge else "")])]
+    return [("Processor", cpu_lines(spec, cores)), ("Graphics", gpu_lines(gpu_detail, machine and machine.graphics)),
             ("Memory", ram_lines(fixed)), ("Motherboard", board_lines(spec)), ("Drives", drive_lines(spec)),
-            ("Windows", os_lines(spec)), ("Displays", display_lines(screens))]
+            (say("Windows", "System"), os_lines(spec)), ("Displays", display_lines(screens))] + computer
 
 
 def text(parts):

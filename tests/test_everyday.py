@@ -21,8 +21,12 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from hub import cleanup, history, settings, trayicons  # noqa: E402
 from hub.core import PLACES, HubCore, HubUI  # noqa: E402
+from hub.machine import Machine  # noqa: E402
 from hub.profiles import ProfileStore  # noqa: E402
 from hub.runner import IDLE  # noqa: E402
+from hub.system import LINUX  # noqa: E402
+
+WINDOWS_ONLY = unittest.skipIf(LINUX, "Windows' own icons and shortcuts")
 
 TODAY = dt.date(2026, 12, 13)
 
@@ -115,6 +119,7 @@ def make_core(test, ui=None, gpu_temp=None, cpu=None, switch="on", extra=None):
     core = HubCore(ui or UI(), store=ProfileStore(os.path.join(folder, "profiles.json")), runner=Runner(),
                    monitor=Service(), tray=Tray(), gpu=Service(latest={"temp": gpu_temp} if gpu_temp else None),
                    traffic=Service(), agents=Service(), hardware=hardware, settings_path=path)
+    core.machine = Machine()  # a PC with a card, whatever this one is
     core.cleaner.stop()
     test.addCleanup(core.close)
     core.start_tray()
@@ -150,6 +155,7 @@ class Icons(unittest.TestCase):
         none = trayicons.pixels(16, "--", "cpu")
         self.assertIn(trayicons.NONE_INK + (255,), [px for row in none for px in row])
 
+    @WINDOWS_ONLY
     def test_windows_makes_an_icon(self):
         handle = trayicons.make_icon(16, "42", "cpu")
         self.assertTrue(handle)
@@ -401,6 +407,7 @@ class CleanupButton(LogFolder):
 
 # ---- start in the tray: the shortcuts
 class Shortcut(unittest.TestCase):
+    @WINDOWS_ONLY
     def test_startup_gets_tray_and_desktop_not(self):
         import pythoncom
         from win32com.shell import shell

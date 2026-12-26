@@ -1,4 +1,5 @@
-"""GPU health, read-only: NVML (nvml.dll, installed with the NVIDIA driver) through ctypes.
+"""GPU health, read-only: NVML (nvml.dll or libnvidia-ml.so.1, installed with the NVIDIA driver) through ctypes. AMD's
+reader is in amdgpu.py; machine.py picks one.
 
 Only nvmlInit / nvmlShutdown, nvmlSystemGetDriverVersion and nvmlDevice*Get* calls are made. Nothing
 here may ever call an nvmlDeviceSet* function or anything else that changes clocks, power limits or fans.
@@ -18,8 +19,9 @@ import time
 from .dailycsv import DailyCsv
 from .sampler import LOG_DIR
 from .settings import DEFAULTS
+from .system import LINUX
 
-DLL = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "nvml.dll")
+DLL = "libnvidia-ml.so.1" if LINUX else os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "nvml.dll")
 RETRY_SECS = 10  # after NVML stops answering altogether (e.g. during a driver update)
 # the bits of nvmlDeviceGetCurrentClocksThrottleReasons
 REASONS = [(0x1, "idle"), (0x2, "application clock setting"), (0x4, "power limit"),
@@ -44,7 +46,11 @@ def reason_names(bits):
     return [name for bit, name in REASONS if bits & bit]
 
 
-class NvmlError(Exception):
+class GpuError(Exception):
+    """The graphics chip can't be read at all."""
+
+
+class NvmlError(GpuError):
     """NVML can't be used at all (no nvml.dll, no driver, no GPU)."""
 
 
@@ -60,6 +66,10 @@ class _FanSpeedInfo(ctypes.Structure):
     _fields_ = [("version", ctypes.c_uint), ("fan", ctypes.c_uint), ("speed", ctypes.c_uint)]
 
 
+class _ProcessInfo(ctypes.Structure):
+    _fields_ = [("pid", ctypes.c_uint), ("used", ctypes.c_ulonglong), ("instance", ctypes.c_uint), ("compute", ctypes.c_uint)]
+
+
 FAN_INFO_V1 = ctypes.sizeof(_FanSpeedInfo) | (1 << 24)  # NVML_STRUCT_VERSION(FanSpeedInfo, 1)
 LINK_SECS = 10.0  # the PCIe link now (it drops to a slower one when idle)
 
@@ -67,11 +77,16 @@ LINK_SECS = 10.0  # the PCIe link now (it drops to a slower one when idle)
 class Nvml:
     """Reads the first GPU."""
 
+    gives_reasons = True  # why it runs slower
+    silent = "NVML stopped answering."  # what to say when read() gives nothing at all
+
     def __init__(self, path=DLL, library=None):
         try:
-            self.lib = library or ctypes.WinDLL(path)  # the full path: never a stray nvml.dll
+            # Windows: the full path, never a stray nvml.dll
+            self.lib = library or (ctypes.CDLL if LINUX else ctypes.WinDLL)(path)
         except OSError:
-            raise NvmlError(f"nvml.dll was not found ({path}). It comes with the NVIDIA driver.") from None
+            what = path if LINUX else f"nvml.dll was not found ({path})"
+            raise NvmlError(f"{what}{' was not found' if LINUX else ''}. It comes with the NVIDIA driver.") from None
         self.device = ctypes.c_void_p()
         self._start("nvmlInit_v2")
         try:
@@ -153,6 +168,24 @@ class Nvml:
             out.append((self._number("nvmlDeviceGetFanSpeed_v2", fan), rpm))
         return out
 
+    def memory(self):
+        """(bytes of its memory in use, bytes of system RAM it uses: not told). For Linux; Windows has counters."""
+        memory = _Memory()
+        return (memory.used if self._call("nvmlDeviceGetMemoryInfo", ctypes.byref(memory)) else 0), 0
+
+    def processes(self, pids):
+        """{pid: (bytes of its memory, 0)} of the programs using it. For Linux."""
+        out = {}
+        for kind in ("Compute", "Graphics"):
+            count, rows = ctypes.c_uint(256), (_ProcessInfo * 256)()
+            for version in ("_v3", "_v2"):
+                if self._call(f"nvmlDeviceGet{kind}RunningProcesses{version}", ctypes.byref(count), rows):
+                    for row in rows[:count.value]:
+                        if row.used < 1 << 60:  # all ones: not told
+                            out[row.pid] = (max(row.used, out.get(row.pid, (0, 0))[0]), 0)
+                    break
+        return out
+
     def close(self):
         try:
             self.lib.nvmlShutdown()
@@ -171,6 +204,7 @@ class GpuAlert:
     def __init__(self, temp, seconds, rearm):
         self.temp, self.seconds, self.rearm = temp, seconds, rearm
         self.hot_since = self.last = None
+        self.gives_reasons = True  # a card that never says why it is slower (Nvml.gives_reasons)
         self.held = {}  # hardware reason bit -> since when it has been showing
         self.fired = False
 
@@ -194,7 +228,8 @@ class GpuAlert:
         elif self.hot_since is None:
             self.hot_since = t
         if self.fired:
-            if temp is not None and temp < self.rearm and reasons is not None and not slow:
+            if temp is not None and temp < self.rearm and not slow \
+                    and (reasons is not None or not self.gives_reasons):
                 self.fired = False
             return None
         if lasting:
@@ -281,15 +316,16 @@ class GpuMonitor:
                 return
             try:
                 self.device = self.reader()
-            except NvmlError as e:
+            except GpuError as e:
                 self._fail(str(e), t)
                 return
+            self.alert.gives_reasons = getattr(self.device, "gives_reasons", True)
             self._link_due = 0.0
             self._detail(lambda: dict(self.device.details(), link=None, fan_speeds=[]))
         s = self.device.read()
         readings = ("temp", "power", "gfx", "mem", "fan", "util", "reasons")
         if all(s[k] is None for k in readings):
-            self._fail("NVML stopped answering.", t)
+            self._fail(getattr(self.device, "silent", Nvml.silent), t)
             return
         point = dict(s, t=t)
         if self.detail:

@@ -1,22 +1,27 @@
 """The packaged Praetorium.exe's own checks, part of its --selftest: that what is loaded only when it is needed was
-packed too, that its files are there, and that settings, profiles and shortcuts work. Writes only in a temporary folder;
-no model, no program and no sensor task is started. Add new lazily loaded modules to MODULES."""
+packed too (the installed one on Linux: that it and what it needs from Ubuntu is there), that its files are there, and that
+settings, profiles and shortcuts work. Writes only in a temporary folder; no model, no program and no sensor task is
+started. Add new lazily loaded modules to MODULES."""
 import importlib
 import os
 import subprocess
 import tempfile
 
+from .system import LINUX
 from .where import CODE, DATA, FROZEN, ROOT, writable
 
 MODULES = ("hub.minipanel", "hub.recyclebin", "hub.removal", "hub.cleanup", "hub.history", "hub.shortcut", "hub.specs",
-           "hub.sensorsetup", "hub.olddata", "hub.bringover", "hub.instance", "hub.tray", "hub.winperf", "compression.zstd", "psutil", "pythoncom", "win32pdh", "win32com.client",
+           "hub.sensorsetup", "hub.olddata", "hub.bringover", "hub.instance", "hub.tray", "hub.winperf", "hub.zst", "compression.zstd", "psutil", "pythoncom", "win32pdh", "win32com.client",
            "win32com.server.exception", "win32com.server.policy", "win32com.shell.shell", "win32com.propsys.propsys")
+LINUX_MODULES = ("hub.amdgpu", "hub.autostart", "hub.cleanup", "hub.gnomekeys", "hub.history", "hub.hwmon", "hub.installed", "hub.journal",
+                 "hub.linux", "hub.linuxmini", "hub.linuxtray", "hub.removal", "hub.single", "hub.specs", "hub.trash", "hub.udisks",
+                 "hub.zst", "gi.repository.Gio", "psutil", "zstandard")
 BESIDE = ("tools\\get-sensors.ps1", "tools\\setup-sensors.ps1", "tools\\sensor-reader.ps1", "LICENSE",
           "THIRD-PARTY-NOTICES.md", "licenses\\Python.txt", "README.md", "READ ME FIRST.txt")
 
 
 def _modules():
-    for name in MODULES:
+    for name in LINUX_MODULES if LINUX else MODULES:
         importlib.import_module(name)
 
 
@@ -82,7 +87,7 @@ def _children():
 
 def problems():
     """What is wrong, as a list of texts."""
-    checks = [_modules, _saved, _old_data, _shortcuts, _wmi]
+    checks = [_modules, _saved] if LINUX else [_modules, _saved, _old_data, _shortcuts, _wmi]
     if FROZEN:
         checks += [_files, _children]
     wrong = []

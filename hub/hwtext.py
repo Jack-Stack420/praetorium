@@ -5,15 +5,17 @@
 """
 from .cards import fmt
 from .readout import logging_to
+from .system import LINUX, say
 
 DASH = "-"
+NO_FOLDER = say("no drive letter", "not mounted")
 
 # names and headings of the Hardware sub-tabs (Specs is added in views\hardware.py)
 SUBS = ("Overview", "Processor", "Memory", "Graphics", "Drives", "Network", "Motherboard")
 TILE_LABELS = {
-    "cpu": "Use", "mhz": "Speed", "processes": "Processes", "threads": "Threads", "handles": "Handles",
+    "cpu": "Use", "mhz": "Speed", "processes": "Processes", "threads": "Threads", "handles": say("Handles", "Open files"),
     "uptime": "Up time", "cputemp": "CPU temp", "watts": "CPU power",
-    "used": "In use", "avail": "Available", "cached": "Cached", "commit": "Committed", "pagefile": "Page file",
+    "used": "In use", "avail": "Available", "cached": "Cached", "commit": "Committed", "pagefile": say("Page file", "Swap"),
     "pinned": "Model pinned", "ramtemp": "RAM temp",
     "space": "Used", "read": "Read", "write": "Write", "busy": "Busy", "drivetemp": "Temp",
     "down": "Receive", "up": "Send", "total_down": "Received", "total_up": "Sent", "link": "Link"}
@@ -57,7 +59,7 @@ def board_message(s):
     state, detail = (s["state"], s["detail"]) if s else ("off", "")
     return {"off": "Sensors are off. Turn them on with the switch above.",
             "starting": "Starting the sensor reader…",
-            "on": "The reader found no motherboard sensors. " + detail,
+            "on": say("The reader found no motherboard sensors. ", "Linux shows no motherboard sensors here. ") + detail,
             "missing": detail, "error": detail}.get(state, detail)
 
 
@@ -123,6 +125,16 @@ def _share(part, whole):
     return part / whole if part is not None and whole else 0
 
 
+# ---- a laptop's battery
+def battery(p):
+    """"battery 80 % · 3 h 10 m left"; "" on a desktop."""
+    if p.get("battery") is None:
+        return ""
+    left = p.get("battery_left")
+    state = "plugged in" if p.get("plugged") else f"{uptime(left)} left" if left else "on battery"
+    return f"battery {p['battery']:.0f} % · {state}"
+
+
 # ---- processor
 def cpu_name(d):
     name = d["fixed"].get("cpu_name") or ""
@@ -182,7 +194,8 @@ def temp_tile(value, s, sub="", full=100.0):
 def cpu_temp_tiles(s):
     cpu = (reading(s) or {}).get("cpu") or {}
     hot, watts, cores = cpu.get("hottest"), cpu.get("power"), cpu.get("cores_power")
-    return {"cputemp": temp_tile(cpu.get("package"), s, f"hottest core {degrees(hot)}"),
+    core = "" if hot is None and LINUX else f"hottest core {degrees(hot)}"
+    return {"cputemp": temp_tile(cpu.get("package"), s, core),
             "watts": tile(DASH, "", _why_not(s)) if watts is None else
             tile(f"{watts:.0f}", "W", "" if cores is None else f"cores {cores:.0f} W")}
 
@@ -254,7 +267,7 @@ def processor_tiles(p, boot):
             "processes": tile(count(p.get("processes"))),
             "threads": tile(count(p.get("threads"))),
             "handles": tile(count(p.get("handles"))),
-            "uptime": tile(uptime(up), "", "since Windows started")}
+            "uptime": tile(uptime(up), "", say("since Windows started", "since the last start"))}
 
 
 def processor_line(d, p):
@@ -267,7 +280,7 @@ def processor_line(d, p):
             f"{DASH if watts is None else f'{watts:.0f} W'}" if cpu else "")
     cores = core_temps_line(p.get("sensors"))
     return (f"CPU {pct(p.get('cpu'))} · {ghz(p.get('mhz'))}{heat} · {count(p.get('processes'))} processes · "
-            f"{count(p.get('threads'))} threads · {count(p.get('handles'))} handles · up {uptime(up)}"
+            f"{count(p.get('threads'))} threads · {count(p.get('handles'))} {say('handles', 'open files')} · up {uptime(up)}"
             + (f" · per thread {per}" if per else "") + (f" · {cores}" if cores else ""))
 
 
@@ -308,7 +321,7 @@ def memory_tiles(p, pinned, model_ram):
 def memory_line(p, pinned, model_ram):
     return (f"RAM {fmt(p.get('ram_used'))} of {fmt(p.get('ram_total'))} · available {fmt(p.get('ram_avail'))} · "
             f"cached {fmt(p.get('ram_cached'))} · committed {fmt(p.get('commit'))} of {fmt(p.get('commit_limit'))} · "
-            f"page file {fmt(p.get('pagefile'))} of {fmt(p.get('pagefile_total'))} · model pinned {fmt(pinned)}, "
+            f"{say('page file', 'swap')} {fmt(p.get('pagefile'))} of {fmt(p.get('pagefile_total'))} · model pinned {fmt(pinned)}, "
             f"model runners {fmt(model_ram)} RAM"
             + (f" · {sticks_text(p.get('sensors'))}" if sticks_text(p.get("sensors")) else ""))
 
@@ -344,7 +357,7 @@ def disk_tiles(p, number):
     busy = p.get(f"d{number}_busy")
     read, write = rate_parts(p.get(f"d{number}_read")), rate_parts(p.get(f"d{number}_write"))
     return {"drivetemp": drive_temp_tile(p.get("sensors"), number),
-            "space": tile(size(used), "", f"{size(free)} free" if total else "no drive letter",
+            "space": tile(size(used), "", f"{size(free)} free" if total else NO_FOLDER,
                           _share(used, total)),
             "read": tile(*read),
             "write": tile(*write),
@@ -380,7 +393,7 @@ def disk_health(d, p, number):
     lines = [head + (" · " + ", ".join(said) if said else "")]
     if not health:
         state = (p.get("sensors") or {}).get("state", "off")
-        lines.append("Switch Sensors on for the drive's own values." if state == "off"
+        lines.append("The drive tells the system nothing about its health." if LINUX else "Switch Sensors on for the drive's own values." if state == "off"
                      else "The drive's own values aren't read yet." if not reading(p.get("sensors"))
                      else "The drive gives no health values.")
         return level, lines
@@ -409,7 +422,7 @@ def drives_line(d, p):
     for number, letters in p.get("disks", {}).items():
         total, free = p.get(f"d{number}_total"), p.get(f"d{number}_free")
         model = disk_model(number, d["fixed"])
-        space = f"{size(total - free)} used, {size(free)} free" if total is not None else "no drive letter"
+        space = f"{size(total - free)} used, {size(free)} free" if total is not None else NO_FOLDER
         value, old = drive_temp(p.get("sensors"), number)
         heat = "" if value is None else f", {degrees(value)}" + (f" ({old})" if old else "")
         parts.append(f"{disk_title(number, letters)}{' ' + model if model else ''}: {space}, read "
@@ -444,7 +457,7 @@ def network_tiles(p):
     return {"down": tile(*rate_parts(p.get("net_down")), sub="receiving"),
             "up": tile(*rate_parts(p.get("net_up")), sub="sending"),
             "total_down": total(down), "total_up": total(up),
-            "link": tile(link(speed), "", "link speed")}
+            "link": tile(link(speed), "", "not told for Wi-Fi" if LINUX and not speed and p.get("link", {}).get("up") else "link speed")}
 
 
 def network_line(d, p):
@@ -469,17 +482,17 @@ def over_memory(p):
             f"{fmt(p.get('ram_avail'))} available{heat}")
 
 
-def over_graphics(g, vram_used, vram_total):
+def over_graphics(g, vram_used, vram_total, name="VRAM"):
     g = g or {}
     temp = DASH if g.get("temp") is None else f"{g['temp']} °C"
     power = DASH if g.get("power") is None else f"{g['power']:.0f} W"
-    vram = f"VRAM {fmt(vram_used)} of {fmt(vram_total)}" if vram_used is not None else "VRAM -"
+    vram = f"{name} {fmt(vram_used)} of {fmt(vram_total)}" if vram_used is not None else f"{name} -"
     return f"{pct(g.get('util'))} · {temp} · {power}", vram
 
 
 def over_disk(p, number):
     total, free = p.get(f"d{number}_total"), p.get(f"d{number}_free")
-    space = f"{size(free)} free of {size(total)}" if total is not None else "no drive letter"
+    space = f"{size(free)} free of {size(total)}" if total is not None else NO_FOLDER
     value, old = drive_temp(p.get("sensors"), number)
     heat = "" if value is None else f" · {degrees(value)}" + (" (idle)" if old else "")
     return (f"busy {pct(p.get(f'd{number}_busy'))}{heat}",
@@ -487,5 +500,6 @@ def over_disk(p, number):
 
 
 def over_network(p):
+    speed = p.get("link", {}).get("speed")
     return (f"↓ {rate(p.get('net_down'))}  ↑ {rate(p.get('net_up'))}",
-            f"{p.get('adapter') or 'no adapter'} · {link(p.get('link', {}).get('speed'))}")
+            f"{p.get('adapter') or 'no adapter'} · {link(speed)}" if speed or not LINUX else p.get("adapter") or "no adapter")

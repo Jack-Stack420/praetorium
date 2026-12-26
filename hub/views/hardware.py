@@ -24,6 +24,11 @@ SUBS = list(zip(hwtext.SUBS, (OverviewTab, ProcessorTab, MemoryTab, GpuPane, Dri
                               MotherboardTab))) + [(SpecsTab.title, SpecsTab)]
 
 
+def subs(machine):
+    """The sub-tabs for this computer: no Graphics where nothing can be read."""
+    return [(name, cls) for name, cls in SUBS if cls is not GpuPane or machine.graphics.live]
+
+
 class HardwarePane(Pane):
     card = False
 
@@ -34,7 +39,7 @@ class HardwarePane(Pane):
         body.rowconfigure(1, weight=1)
         bar = tk.Frame(body, bg=theme.PAGE)
         bar.grid(row=0, column=0, sticky="ew", pady=(0, 8))
-        self.sensors = app.core.sensors
+        self.sensors = app.core.sensors if getattr(app.core.sensors, "switchable", True) else None  # Linux: always on
         self.btn_sensors = self.sensor_state = self.btn_setup = None
         self._setup = None  # the running setup window, a Popen
         if self.sensors:
@@ -47,7 +52,7 @@ class HardwarePane(Pane):
         names = Flow(bar)
         names.pack(side="left", fill="x", expand=True, anchor="n")
         self.buttons, self.subs, self._dots = {}, {}, {}
-        for name, cls in SUBS:
+        for name, cls in subs(app.core.machine):
             dot = self._dots[name] = tk.PhotoImage(master=self, width=11, height=7)
             dot.put(self.color(name), to=(0, 0, 7, 7))
             b = ttk.Button(names, text=name, style="Sub.TButton", takefocus=False, compound="left", image=dot,

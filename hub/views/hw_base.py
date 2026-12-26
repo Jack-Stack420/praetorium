@@ -46,6 +46,8 @@ def _rate_axis(v):
 
 def set_tiles(tiles, values):
     for key, v in values.items():
+        if key not in tiles:  # not on this computer
+            continue
         tiles[key].set(v["num"], v["sub"], v["fraction"], unit=v["unit"])
 
 

@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from . import ollama
 from .profiles import ROOT, Profile, llama_command
 from .runner import IDLE, READY, STOPPING, find_llama_servers, fresh_env
+from .system import LINUX
 
 OLLAMA, HF, LLAMA_CPP, FOLDER = "Ollama", "Hugging Face cache", "llama.cpp cache", "Folder"
 OLLAMA_OFF = "Ollama isn't running, so its models are not listed. They appear by themselves once it runs."
@@ -108,8 +109,14 @@ def model_folders(env, home=None):
     return [(path, depth) for path, depth in places if os.path.isdir(path)]
 
 
+OLLAMA_SERVICE = "/usr/share/ollama/.ollama/models"  # Linux: where its service keeps them
+
+
 def ollama_dir(env, home=None):
-    return env.get("OLLAMA_MODELS") or os.path.join(home_dir(env, home), ".ollama", "models")
+    if env.get("OLLAMA_MODELS"):
+        return env["OLLAMA_MODELS"]
+    own = os.path.join(home_dir(env, home), ".ollama", "models")
+    return OLLAMA_SERVICE if LINUX and not os.path.isdir(own) and os.path.isdir(OLLAMA_SERVICE) else own
 
 
 # ---- GGUF files

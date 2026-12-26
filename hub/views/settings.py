@@ -8,7 +8,8 @@ from tkinter import ttk
 
 from .. import cards, cleanup, dialogs, looks, settings, tabtext, theme, where
 from ..pane import Pane
-from ..tabtext import GROUPS, KEYS, NOTES, WIDE, number_text, parse_all
+from ..system import LINUX, say
+from ..tabtext import KEYS, WIDE, group_note, groups as groups_for, number_text, parse_all
 from .widgets import Flow, button, card, wraps
 
 class SettingsPane(Pane):
@@ -34,7 +35,8 @@ class SettingsPane(Pane):
 
         groups = tk.Frame(body, bg=theme.PAGE)
         groups.pack(fill="x", pady=(8, 0))
-        narrow = [g for g in GROUPS if g[0] not in WIDE]
+        wanted = groups_for(app.core.machine)
+        narrow = [g for g in wanted if g[0] not in WIDE]
         for column, (heading, color, fields) in enumerate(narrow):
             color = shade(color)
             outer, inside = card(groups, pady=9, top=color)
@@ -45,7 +47,7 @@ class SettingsPane(Pane):
             for key, label, unit in fields:
                 self._field(inside, key, label, unit, color, pady=3)
             self._note(inside, heading).pack(fill="x", pady=(5, 0))
-        for row, (heading, color, fields) in enumerate((g for g in GROUPS if g[0] in WIDE), 1):
+        for row, (heading, color, fields) in enumerate((g for g in wanted if g[0] in WIDE), 1):
             color = shade(color)
             outer, inside = card(groups, pady=9, top=color)
             outer.grid(row=row + 1, column=0, columnspan=across, sticky="nsew", pady=(8, 0))
@@ -76,8 +78,16 @@ class SettingsPane(Pane):
         bar.add(button(bar, "Open settings file", self.open_file, small=False))
         self.btn_logs = button(bar, "Clean up old logs…", self.clean_logs, small=False)
         bar.add(self.btn_logs)
-        self.btn_startup = None
-        if where.FROZEN:  # nobody types --shortcut to a downloaded program
+        self.btn_startup = self.btn_keys = None
+        if LINUX:
+            from .. import gnomekeys
+            self.btn_startup = button(bar, "", self.toggle_startup, small=False)
+            bar.add(self.btn_startup)
+            self.shortcut_keys = gnomekeys.Keys()
+            if self.shortcut_keys.here:
+                self.btn_keys = button(bar, "", self.toggle_keys, small=False)
+                bar.add(self.btn_keys)
+        elif where.FROZEN:  # nobody types --shortcut to a downloaded program
             bar.add(button(bar, "Desktop shortcut", self.desktop_shortcut, small=False))
             self.btn_startup = button(bar, "", self.toggle_startup, small=False)
             bar.add(self.btn_startup)
@@ -142,9 +152,8 @@ class SettingsPane(Pane):
         tk.Label(parent, text=heading, bg=theme.SURFACE, fg=color, font=theme.FONT_BOLD,
                  anchor="w").pack(fill="x", pady=(0, 4))
 
-    @staticmethod
-    def _note(parent, heading):
-        note = tk.Label(parent, text=NOTES[heading], bg=theme.SURFACE, fg=theme.INK_2, font=theme.FONT_SMALL,
+    def _note(self, parent, heading):
+        note = tk.Label(parent, text=group_note(heading, self.app.core.machine), bg=theme.SURFACE, fg=theme.INK_2, font=theme.FONT_SMALL,
                         anchor="w", justify="left")
         wraps(note)
         return note
@@ -172,12 +181,23 @@ class SettingsPane(Pane):
         self._say(tabtext.SAVED_APPLY)
         self._startup_label()
 
-    # ---- the packaged program's shortcuts
+    # ---- the packaged program's shortcuts; on Linux always
     def _startup_label(self):
         if self.btn_startup:
-            from .. import shortcut
-            self.startup = shortcut.startup_on()
-            self.btn_startup.configure(text=f"Start with Windows: {'on' if self.startup else 'off'}")
+            self.startup = self._starter().startup_on()
+            self.btn_startup.configure(text=f"Start {say('with Windows', 'at login')}: {'on' if self.startup else 'off'}")
+        if self.btn_keys:
+            self.keys_on = self.shortcut_keys.on()
+            self.btn_keys.configure(text=f"Mini panel key {self.shortcut_keys.text() if self.keys_on else 'Ctrl+Alt+M'}: "
+                                         f"{'on' if self.keys_on else 'off'}")
+
+    @staticmethod
+    def _starter():
+        if LINUX:
+            from .. import autostart
+            return autostart
+        from .. import shortcut
+        return shortcut
 
     def _shortcut(self, work, done):
         try:
@@ -193,10 +213,23 @@ class SettingsPane(Pane):
         self._shortcut(shortcut.create, "Praetorium is on your desktop now.")
 
     def toggle_startup(self):
-        from .. import shortcut
-        on = not self.startup
-        self._shortcut(lambda: shortcut.set_startup(on), "Praetorium starts in the tray when you sign in to Windows." if on
-                       else "Praetorium no longer starts with Windows.")
+        starter, on = self._starter(), not self.startup
+        self._shortcut(lambda: starter.set_startup(on), f"Praetorium starts in the tray when you sign in{say(' to Windows', '')}." if on
+                       else f"Praetorium no longer starts {say('with Windows', 'at login')}.")
+
+    def toggle_keys(self):
+        """Linux: GNOME's shortcut for the mini panel. The button says that it changes the desktop's settings."""
+        on = not self.keys_on
+        try:
+            self.shortcut_keys.set(on)
+        except OSError as e:
+            self._say(f"{e} Nothing was changed.", theme.CRITICAL)
+        else:
+            self._say("Added to GNOME's own shortcuts (Settings > Keyboard > Custom Shortcuts): it shows and hides the mini panel."
+                      if on else "Removed from GNOME's shortcuts.", theme.GOOD)
+        self._startup_label()
+        if self.app.core.mini:
+            self.app.core.mini.hotkey_ok = self.shortcut_keys.text() if self.keys_on else ""
 
     def clean_logs(self):
         """Says what would go and asks once; nothing is deleted or allowed without that yes."""
@@ -211,7 +244,7 @@ class SettingsPane(Pane):
             self._say(said, theme.GOOD if fine else theme.CRITICAL)
 
     def _fill(self, values):
-        for key in KEYS:
+        for key in self.vars:
             self.vars[key].set(number_text(values[key]))
             self.entries[key].configure(style="TEntry")
 
@@ -223,8 +256,9 @@ class SettingsPane(Pane):
         self._say(tabtext.DEFAULTS_FILLED)
 
     def save(self):
-        values, bad, problems = parse_all({key: self.vars[key].get() for key in KEYS})
-        for key in KEYS:
+        values, bad, problems = parse_all({key: self.vars[key].get() if key in self.vars else str(self.app.core.settings[key])
+                                           for key in KEYS})
+        for key in self.entries:
             self.entries[key].configure(style="Bad.TEntry" if key in bad else "TEntry")
         if problems:
             self._say(tabtext.nothing_saved(problems), theme.CRITICAL)

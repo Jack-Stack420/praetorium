@@ -149,7 +149,7 @@ def fits(layout, room, scale=1.0):
     return all(round(need * scale) <= have for need, have in zip(LAYOUTS[layout].least, room))
 
 
-def for_new_people(rooms):
+def for_new_people(rooms, scale=1.0):
     """The settings somebody new starts with. `rooms`: a (width, height) for each screen."""
-    layout = NEW_LAYOUT if any(fits(NEW_LAYOUT, room) for room in rooms) else DEFAULT_LAYOUT
+    layout = NEW_LAYOUT if any(fits(NEW_LAYOUT, room, scale) for room in rooms) else DEFAULT_LAYOUT
     return {"layout": layout, "color": NEW_COLOR}

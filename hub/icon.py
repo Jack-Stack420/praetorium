@@ -8,6 +8,7 @@ import os
 import struct
 import zlib
 
+from .system import LINUX
 from .where import CODE
 
 ASSETS = os.path.join(CODE, "assets")  # packed into _internal in the .exe
@@ -126,6 +127,17 @@ def _write(path, running):
         offset += len(blob)
     with open(path, "wb") as f:
         f.write(b"".join(directory + data))
+
+
+def set_icon(root):
+    """The icon of this window and every later one."""
+    if LINUX:  # Tk on Linux takes pictures, not .ico files
+        import tkinter as tk
+        root.praetorium_icons = [tk.PhotoImage(master=root, data=_png(_pixels(s, False))) for s in (64, 32)]
+        root.iconphoto(True, *root.praetorium_icons)  # kept on the window, or Tk drops them
+        return
+    ensure_icons()
+    root.iconbitmap(default=ICON)
 
 
 def ensure_icons():

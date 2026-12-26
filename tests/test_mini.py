@@ -14,16 +14,23 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import win32con  # noqa: E402
-import win32gui  # noqa: E402
+from hub.system import LINUX  # noqa: E402
 
-from hub import minipanel, minitext, settings  # noqa: E402
+if not LINUX:  # its window and hotkey there: test_linuxdesk.py
+    import win32con  # noqa: E402
+    import win32gui  # noqa: E402
+
+    from hub import minipanel  # noqa: E402
+
+from hub import minitext, settings  # noqa: E402
 from hub.core import MINI_HOTKEY_TITLE  # noqa: E402
+from hub.machine import LIVE, NONE, Graphics, Machine  # noqa: E402
 from hub.runner import READY  # noqa: E402
 from test_everyday import UI, make_core  # noqa: E402
 
 LIMITS = {"cpu_alert_temp_c": 90, "gpu_alert_temp_c": 85}
-RARE_KEY = (minipanel.MOD_CONTROL | minipanel.MOD_ALT | 0x4, win32con.VK_F24)
+RARE_KEY = None if LINUX else (minipanel.MOD_CONTROL | minipanel.MOD_ALT | 0x4, win32con.VK_F24)
+WINDOWS_ONLY = unittest.skipIf(LINUX, "Windows' own panel window and hotkey")
 
 
 def wait_for(check, secs=3.0):
@@ -94,6 +101,20 @@ class FromCore(unittest.TestCase):
         self.assertEqual(rows[3][1][0][1], minitext.AMBER)  # 2 GB shared, no runner peaks to subtract: overflow
         core.monitor.points[-1]["ms"] = 512
         self.assertEqual(minitext.lines(core)[3][1][0][1], minitext.INK)
+
+    def test_graphics_in_the_processor_never_overflow(self):
+        core = make_core(self, gpu_temp=55)
+        core.machine = Machine(graphics=Graphics(LIVE, "AMD Demo Graphics", builtin=True))
+        core.monitor = Monitor({"gd": 512, "gs": 0, "ru": 0, "mv": 0, "ms": 4096, "mr": 0})
+        label, pieces = minitext.lines(core)[3]
+        self.assertNotEqual(label, "VRAM")
+        self.assertEqual(pieces[0][1], minitext.INK)
+
+    def test_no_graphics_no_rows(self):
+        core = make_core(self)
+        core.machine = Machine(graphics=Graphics(NONE))
+        core.monitor = Monitor()
+        self.assertEqual([label for label, _ in minitext.lines(core)], ["CPU", "RAM", ""])
 
     def test_model_line(self):
         core = make_core(self)
@@ -193,6 +214,7 @@ class Core(unittest.TestCase):
         bare = make_core(self)
         self.assertIsNone(bare.tray_state()["mini"])  # no panel: no menu items (self-test)
 
+    @WINDOWS_ONLY
     def test_hotkey_problem_told_once(self):
         core, panel = self.core()
         panel.actions.put(("hotkey_failed", "another program already uses it"))
@@ -215,6 +237,7 @@ class Core(unittest.TestCase):
 
 
 # ---- the real window
+@WINDOWS_ONLY
 class Window(unittest.TestCase):
     def panel(self, **kw):
         kw.setdefault("hotkey", None)

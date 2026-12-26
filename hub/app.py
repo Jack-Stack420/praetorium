@@ -16,9 +16,10 @@ from tkinter import ttk
 from . import cards, detect, dialogs, looks, opening, settings, theme, where, winstyle
 from .core import QUIT_TITLE, HubCore, HubUI
 from .hardware import HardwareMonitor
-from .icon import ICON, ensure_icons
+from .icon import set_icon
 from .runner import IDLE, READY
 from .sampler import LOG_DIR
+from .system import LINUX
 from .views.agents import AgentsPane
 from .views.gauges import Gauges
 from .views.hardware import HardwarePane
@@ -36,8 +37,8 @@ SETTINGS = "Settings"  # the page behind the gear button; it has no tab
 CHIP_WIDTH = 240  # pixels for the status text, less where the header has no room for that
 SIDE_CHIP = 142  # the same with the tabs down the side
 ASIDE = 304  # pixels for the model list where it stays beside every tab
+LOGIN_WAIT = 20  # Linux: seconds a start at login waits for the desktop to have a place for the tray icon
 CHIP_DOTS = {"ready": "GOOD", "busy": "WARNING", "off": "OFF"}
-FOLDER_ICON, SETTINGS_ICON = "\ue838", "\ue713"  # Segoe MDL2 Assets
 
 
 class HubApp(tk.Tk, HubUI):
@@ -50,9 +51,12 @@ class HubApp(tk.Tk, HubUI):
             ("History", [(HistoryPane, 1)])]
 
     def __init__(self, store=None, runner=None, monitor=None, tray=None, gpu=None, traffic=None,
-                 agents=None, mini=False, **core_options):
+                 agents=None, mini=False, hidden=False, **core_options):
         set_app_id()
-        super().__init__()
+        super().__init__(**({"className": "Praetorium"} if LINUX else {}))  # the desktop groups windows by it
+        if hidden:  # Linux would show it as soon as it has a size; run() says whether it stays hidden
+            self.withdraw()
+        winstyle.fit_text(self)
         self.title("Praetorium")
         self.scale = max(1, theme.scale(self))  # of text: 1, as Windows stretches this window itself
         self.look_note = ""  # for the Look card: why the saved layout isn't the one shown
@@ -60,8 +64,7 @@ class HubApp(tk.Tk, HubUI):
         theme.apply(self)
         dark_title_bar(self)
         try:
-            ensure_icons()
-            self.iconbitmap(default=ICON)  # this window and every dialog
+            set_icon(self)  # and every dialog's
         except (OSError, tk.TclError):
             pass  # keep Tk's icon rather than fail to open
         self.core = HubCore(self, store=store, runner=runner, monitor=monitor, tray=tray, gpu=gpu,
@@ -75,11 +78,17 @@ class HubApp(tk.Tk, HubUI):
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self.core.start_tray()
         if mini:
-            self.core.start_mini()  # its own window: the X here doesn't close it, Quit does
+            self.core.start_mini(self._linux_mini() if LINUX else None)  # its own window: the X here doesn't close it, Quit does
         for first, interval, pump in self.core.pumps():
             self.after(first, self._pump, interval, pump)
         self.core.look_for_models()  # at every launch; a server left running is picked up after it
         self.after(1000, self._tick)
+
+    def _linux_mini(self):
+        from . import gnomekeys, linuxmini
+        s, keys = self.core.settings, gnomekeys.Keys()
+        return linuxmini.MiniPanel(self, s["mini_x"], s["mini_y"], s["mini_opacity"], s["mini_click_through"], s["color"],
+                                   keys.text() if keys.on() else "")
 
     @property
     def tray(self):
@@ -187,9 +196,9 @@ class HubApp(tk.Tk, HubUI):
 
     def _refit(self, area):
         """The new layout's window size, kept whole on the screen it is on."""
-        full = self.state() == "zoomed"
+        full = winstyle.maximised(self)
         if full:
-            self.state("normal")
+            winstyle.maximised(self, False)
         x, y = self.winfo_x(), self.winfo_y()
         wide, high = self._set_size(area)
         if area:
@@ -199,7 +208,7 @@ class HubApp(tk.Tk, HubUI):
             self.geometry(f"+{x}+{y}")
         if full:
             self.update_idletasks()
-            self.state("zoomed")
+            winstyle.maximised(self, True)
 
     def _look_says(self, text, fine):
         for pane in self.panes:
@@ -312,8 +321,8 @@ class HubApp(tk.Tk, HubUI):
         self.btn_chat = add("Open chat", self.open_chat)
         if column:
             icons.pack(side="top" if side else "right", fill="x" if side else "none")
-        self.btn_logs = add(FOLDER_ICON, self.open_logs, "Icon.TButton", icons)
-        self.btn_settings = add(SETTINGS_ICON, self.toggle_settings, "Icon.TButton", icons)
+        self.btn_logs = add(theme.FOLDER_ICON, self.open_logs, "Icon.TButton", icons)
+        self.btn_settings = add(theme.SETTINGS_ICON, self.toggle_settings, "Icon.TButton", icons)
 
         r = self.runner
         for widget, provider in (
@@ -533,7 +542,23 @@ def run(selftest=False, hidden=False):
     where.let_go_of_dlls()  # before anything is started from here
     tray = mutex = None
     if not selftest:  # the self-test must work while a Hub is already open
+        if LINUX:
+            from . import installed, single
+            installed.take_over()
+            if not hidden:
+                installed.make_room()
+            mutex, go = single.claim()
+            if not go:
+                print("Praetorium is already open.")
+                return 0
+            try:
+                from .linuxtray import Tray
+                tray = Tray(patience=LOGIN_WAIT if hidden else 0)
+            except (ImportError, ValueError):
+                pass  # no python3-gi: no tray and no notifications, and the X quits
         try:
+            if LINUX:
+                raise ImportError
             from . import instance
             from .tray import Tray
         except ImportError:
@@ -545,25 +570,31 @@ def run(selftest=False, hidden=False):
             tray = Tray()
     if settings.new_person():  # asked before anything is written there
         try:
-            settings.save(looks.for_new_people([winstyle.room(a) for a in winstyle.work_areas()]))
+            settings.save(looks.for_new_people([winstyle.room(a) for a in winstyle.work_areas()], winstyle.text_scale()))
         except OSError:
             pass  # it starts in Classic
     # the self-test must not run or end the sensor reader: a Hub that is open may be using it
-    app = HubApp(tray=tray, mini=not selftest, **({"hardware": HardwareMonitor()} if selftest else {}))
-    wrong = []
+    app = HubApp(tray=tray, mini=not selftest, hidden=LINUX and hidden, **({"hardware": HardwareMonitor()} if selftest else {}))
+    run.window = app  # kept until Python has ended: Tcl ends the program if another thread tidies it up
+    if LINUX and mutex:
+        single.listen(lambda: app.after_idle(app.show_window), lambda: app.after_idle(app.core.handle_tray, ("mini",)),
+                      lambda: app.after_idle(app.destroy))
+    wrong, packed = [], where.FROZEN or where.INSTALLED
     if selftest:  # open, draw once, close - used to check the window builds
         app.report_callback_exception = lambda kind, e, trace: wrong.append(f"window: {kind.__name__}: {e}")
-        if where.FROZEN:  # every page, not just the first
+        if packed:  # every page, not just the first
             for i, name in enumerate(list(app.tabs)):
                 app.after(300 + 250 * i, app.show_tab, name)
             for i, name in enumerate(looks.LAYOUTS, len(app.tabs)):  # kept in the self-test's own folder
                 app.after(300 + 250 * i, app.set_look, looks.NEW_COLOR, name)
-        app.after(800 + (250 * (len(app.tabs) + len(looks.LAYOUTS)) if where.FROZEN else 0), app.destroy)
+        app.after(800 + (250 * (len(app.tabs) + len(looks.LAYOUTS)) if packed else 0), app.destroy)
     elif hidden and app.tray and app.tray.alive:
         app.withdraw()  # before the first draw, so it doesn't flash
+    elif hidden and LINUX:  # no place for an icon
+        app.deiconify()
     app.mainloop()
     if selftest:
-        if where.FROZEN:
+        if packed:
             from . import packaged
             wrong += packaged.problems()
         for line in wrong:

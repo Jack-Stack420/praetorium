@@ -11,6 +11,8 @@ import shutil
 import socket
 import subprocess
 
+from .system import LINUX, say
+
 HOST, PORT = "127.0.0.1", 11434
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 # a number of seconds (or -1 = forever), or a duration like 24h, 90m, 1h30m
@@ -22,7 +24,7 @@ def exe(env=None):
     found = shutil.which("ollama", path=path)
     if found:
         return found
-    fallback = os.path.expandvars(r"%LocalAppData%\Programs\Ollama\ollama.exe")
+    fallback = "/usr/local/bin/ollama" if LINUX else os.path.expandvars(r"%LocalAppData%\Programs\Ollama\ollama.exe")
     return fallback if os.path.exists(fallback) else None
 
 
@@ -208,7 +210,7 @@ def stop(model, env=None):
     """`ollama stop <model>`. Returns an error text, or "" on success."""
     path = exe(env)
     if not path:
-        return "ollama.exe was not found."
+        return say("ollama.exe was not found.", "The ollama program was not found.")
     try:
         r = subprocess.run([path, "stop", model], capture_output=True, text=True, timeout=30,
                            creationflags=NO_WINDOW)

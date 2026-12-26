@@ -17,6 +17,9 @@ sys.path.insert(0, PROJECT)
 sys.dont_write_bytecode = True
 
 from hub import bringover, olddata, where  # noqa: E402
+from hub.system import LINUX  # noqa: E402
+
+WINDOWS_ONLY = unittest.skipIf(LINUX, "the data folders of the Windows download")
 
 
 class FakeScreen:
@@ -97,6 +100,7 @@ class Data(unittest.TestCase):
         return sorted(n for n in os.listdir(self.local) if n not in ("Praetorium", "Programs"))
 
 
+@WINDOWS_ONLY
 class Bringing(Data):
     def test_updated_in_place_everything_comes_over_without_a_question(self):
         old = self.program(self.app)
@@ -178,6 +182,7 @@ class Bringing(Data):
         self.assertIn("link", screen.told[0])
 
 
+@WINDOWS_ONLY
 class Elsewhere(Data):
     def test_extracted_into_a_new_folder(self):
         old = self.program(os.path.join(self.top, "Downloads", "Praetorium-0.9.0-windows"))
@@ -210,6 +215,7 @@ class Elsewhere(Data):
         self.assertFalse(os.path.exists(self.home))
 
 
+@WINDOWS_ONLY
 class Swapping(Data):
     def setUp(self):
         super().setUp()
@@ -249,6 +255,7 @@ class Swapping(Data):
 
 
 class Places(Data):
+    @WINDOWS_ONLY
     def test_from_the_source_nothing_is_asked_or_moved(self):
         self.assertFalse(where.FROZEN)
         with mock.patch.object(bringover, "choose") as choose:
@@ -260,6 +267,7 @@ class Places(Data):
         with mock.patch.multiple(where, FROZEN=True, ROOT=self.app, HOME=self.home, DATA=self.home):
             return bringover.settle(argv), where.DATA
 
+    @WINDOWS_ONLY
     def test_selftest_and_printing_move_nothing(self):
         old = self.program(self.app)
         go, folder = self.settle("--selftest")
@@ -269,6 +277,7 @@ class Places(Data):
         self.put(os.path.join(self.home, "profiles.json"), b"{}")
         self.assertEqual(self.settle("--cleanup"), (True, self.home))
 
+    @WINDOWS_ONLY
     def test_one_praetorium_per_data_folder(self):
         with tempfile.TemporaryDirectory() as tmp:
             code = ("import sys; sys.path.insert(0, sys.argv[1]); sys.dont_write_bytecode = True\n"

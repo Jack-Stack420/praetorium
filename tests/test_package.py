@@ -21,6 +21,12 @@ shutil.copytree(os.path.join(PROJECT, "hub"), os.path.join(TOP, "hub"), ignore=s
 sys.path.insert(0, TOP)
 sys.dont_write_bytecode = True
 
+from hub.system import LINUX  # noqa: E402
+
+if LINUX:
+    print("Not run on Linux: the Windows download: shortcuts, sensor setup, Praetorium.exe.")
+    sys.exit()
+
 from hub import detect, hwtext, sensorsetup, shortcut, where  # noqa: E402
 from hub.library import Library  # noqa: E402
 from hub.profiles import Profile  # noqa: E402
@@ -73,7 +79,7 @@ class Places(Folder):
 
     def test_the_frozen_places(self):
         exe, local = self.put("app/Praetorium.exe"), os.path.join(self.folder, "Local")
-        spec = importlib.util.spec_from_file_location("frozen_where", where.__file__)
+        spec = importlib.util.spec_from_file_location("hub.frozen_where", where.__file__)
         frozen = importlib.util.module_from_spec(spec)
         with mock.patch.object(sys, "frozen", True, create=True), mock.patch.object(sys, "executable", exe), \
                 mock.patch.dict(os.environ, LOCALAPPDATA=local):

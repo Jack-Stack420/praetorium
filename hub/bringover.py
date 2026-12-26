@@ -162,13 +162,16 @@ def choose(home, root, find, make_screen=Screen):
 
 def settle(argv):
     """Set where.DATA for this start. False: don't start."""
-    if not where.FROZEN:
+    if not where.FROZEN and not where.LINUX:
         return True
     home = where.HOME
     if "--selftest" in argv:  # it must work, and change nothing, whatever data there is
         folder = tempfile.mkdtemp(prefix="praetorium-selftest-")
         atexit.register(shutil.rmtree, folder, ignore_errors=True)
         where.use(folder)
+        return True
+    if where.LINUX:  # there was no Praetorium for Linux that kept its data elsewhere
+        where.use(home)
         return True
     beside = os.path.join(where.ROOT, "data")
     if any(word in argv for word in PRINTING):

@@ -18,10 +18,11 @@ class Gauges(tk.Frame):
     def __init__(self, parent, app):
         super().__init__(parent, bg=theme.HEADER, padx=16, pady=10)
         self.app = app
-        frame, self.tiles = tiles_row(self, [
-            ("vram", "GPU VRAM", theme.VIOLET, True), ("ram", "System RAM", theme.SKY, True),
+        graphics = self.graphics = app.core.machine.graphics
+        frame, self.tiles = tiles_row(self, [g for g in [
+            ("vram", graphics.memory_name, theme.VIOLET, True), ("ram", "System RAM", theme.SKY, True),
             ("gpu", "Graphics", theme.TAB_COLORS["GPU"], True), ("cpu", "Processor", theme.TAB_COLORS["Hardware"], True),
-            ("speed", "Last write speed", theme.SPEED, False)], bg=theme.HEADER)
+            ("speed", "Last write speed", theme.SPEED, False)] if graphics.live or g[0] not in ("vram", "gpu")], bg=theme.HEADER)
         frame.pack(fill="x")
         self.memory = None  # the last Monitor.data()
         self._tips()
@@ -29,19 +30,20 @@ class Gauges(tk.Frame):
 
     def _tips(self):
         """The hover cards these numbers have on their own pages."""
-        app = self.app
+        app, graphics = self.app, self.graphics
 
         def point():
             m = self.memory
             return m["points"][-1] if m and m["points"] else None
 
         for key, provider in (
-                ("vram", lambda e: cards.vram(point(), self.memory["vram_total"])),
+                ("vram", lambda e: cards.vram(point(), self.memory["vram_total"], graphics.builtin)),
                 ("ram", lambda e: cards.ram(point(), self.memory["ram_total"])),
-                ("gpu", lambda e: cards.gpu_tile("util", app.gpu.latest, app.gpu.alert)),
+                ("gpu", lambda e: cards.gpu_tile("util", app.gpu.latest, app.gpu.alert, graphics.builtin)),
                 ("cpu", lambda e: cards.hardware("cpu", tile_text(self.tiles["cpu"]))),
                 ("speed", lambda e: cards.traffic_tile("write_tps", app.traffic.data()["totals"]))):
-            app.tips.add(self.tiles[key], provider)
+            if key in self.tiles:
+                app.tips.add(self.tiles[key], provider)
 
     def refresh(self):
         app, tiles = self.app, self.tiles
@@ -49,10 +51,13 @@ class Gauges(tk.Frame):
         h, g = app.hardware.latest or {}, app.gpu.latest or {}
         if m["points"]:
             p = m["points"][-1]
-            tiles["vram"].set(fmt(p["gd"]), *_of(p["gd"], m["vram_total"]))
+            if "vram" in tiles:
+                tiles["vram"].set(fmt(p["gd"]), *_of(p["gd"], m["vram_total"]))
             tiles["ram"].set(fmt(p["ru"]), *_of(p["ru"], m["ram_total"]))
         for key, load, temp, watts in (("gpu", g.get("util"), g.get("temp"), g.get("power")),
                                        ("cpu", h.get("cpu"), h.get("cpu_temp"), h.get("cpu_watts"))):
+            if key not in tiles:
+                continue
             known = [text for value, text in ((temp, f"{temp or 0:.0f} °C"), (watts, f"{watts or 0:.0f} W")) if value is not None]
             tiles[key].set("-" if load is None else f"{load:.0f}%", " · ".join(known) or "no temperature", (load or 0) / 100)
         totals = app.traffic.data()["totals"]

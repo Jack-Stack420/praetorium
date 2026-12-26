@@ -351,7 +351,7 @@ class NoDownloads(OnThisPC):
     def test_library_delete_leaves_plain_folders_alone(self):
         path = self.put("models", "own-Q8_0.gguf")
         m = library.scan().models[0]
-        with self.assertRaisesRegex(removal.Refused, "Explorer"):
+        with self.assertRaisesRegex(removal.Refused, "Explorer|file manager"):
             removal.plan(m.key, [], env={"USERPROFILE": self.home}, home=self.home, tags=self.ask,
                          loaded=lambda: [], servers=lambda: [])
         self.assertTrue(os.path.exists(path))

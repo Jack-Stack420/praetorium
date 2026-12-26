@@ -1,11 +1,12 @@
 # Praetorium
 
-A small Windows desktop app for running local AI models and keeping an eye on the PC while they run. It starts and stops
+A small desktop app for Windows and Ubuntu Linux, for running local AI models and keeping an eye on the PC while they run. It starts and stops
 llama.cpp and Ollama models with one click, shows where your VRAM and RAM go, logs every request, follows your Claude Code
 and Codex usage, and watches temperatures, fans and drives. Everything stays on your PC.
 
 ## Install
-1. Download **`Praetorium-0.10.0-windows.zip`** from the
+On Ubuntu: [Install on Linux](#install-on-linux). On Windows:
+1. Download **`Praetorium-0.11.0-windows.zip`** from the
    **[Releases page](https://github.com/Jack-Stack420/praetorium/releases/latest)**.
 2. Right-click the zip > **Extract All** > **Extract**.
 3. In the folder that opens, double-click **`Praetorium.exe`**. Done: no Python, no installer.
@@ -30,8 +31,9 @@ say Yes when Windows asks. [What that does](#optional-temperatures-fans-and-driv
   Each run's peak memory and speed are saved with its profile.
 - **Library**: the models on disk with their sizes and which profiles use them. Delete sends cached files to the Recycle
   Bin (never deletes for good) and asks Ollama to remove its own models.
-- **Hardware**: processor, memory, graphics, drives, network, motherboard and a specs page, with charts. GPU readings come
-  from NVIDIA's NVML, read only. Temperatures, fans and drive health need the optional sensor setup (below).
+- **Hardware**: processor, memory, graphics, drives, network, motherboard and a specs page, with charts. GPU readings are
+  read only: NVIDIA cards on both systems, AMD graphics on Linux. Parts Praetorium can't read, or that the PC doesn't have, aren't
+  shown. On Windows, temperatures, fans and drive health need the optional sensor setup (below).
 - **Traffic**: one row per model request: tokens, speed, time, result, and which program sent it.
 - **Agents**: Claude Code and Codex sessions, runs and token counts, read from their own log files (metadata only, never
   prompt or reply text), with alerts for long or failed runs and Codex plan limits.
@@ -48,7 +50,40 @@ say Yes when Windows asks. [What that does](#optional-temperatures-fans-and-driv
 
 *The screenshots show made-up demo data.*
 
+## Install on Linux
+For Ubuntu 24.04 or newer with its normal (GNOME) desktop.
+1. Get **`Praetorium-0.11.0-linux.deb`** from the [Releases page](https://github.com/Jack-Stack420/praetorium/releases/latest).
+2. Double-click the file, then click **Install** in the window that opens and type your password. Ubuntu may warn that the file isn't
+   from its own store, and it fetches the few standard packages Praetorium needs, so be online.
+3. Press the **Super** (Windows) key, type **Praetorium** and open it. Right-click its icon there to pin it to the dock.
+
+App Center shows no icon and "License: unknown" for every `.deb` opened this way; Praetorium's licence is MIT.
+
+If double-clicking opens something else: right-click the file > **Open With** > **App Center**. Or in a terminal, in the file's folder:
+`sudo apt install ./Praetorium-0.11.0-linux.deb`
+
+- **Closing the window** hides it to the icon in the top bar; **Quit** is in that icon's menu.
+- **Start at login** and **Mini panel key Ctrl+Alt+M** are buttons at the bottom of the gear button's page, both off at first. If a copy
+  started from the source had switched them on, open the installed Praetorium once: they start that one from then on. If the
+  other copy is still open, it asks whether to close it.
+- **Models**: install [Ollama](https://ollama.com), or put llama.cpp's `llama-server` in `~/.local/bin`. Traffic shows Ollama's requests only
+  if your account may read the system journal (the first account on Ubuntu may).
+- **Temperatures, fans and drive health** need no setup.
+- **Updating**: quit Praetorium, then open the new `.deb` the same way. Settings and history stay.
+- **Uninstalling**: `sudo apt remove praetorium` in a terminal. It closes Praetorium and takes away the menu entry, the start at login
+  and the key (for another user who isn't signed in, the key stays in GNOME Settings > Keyboard and does nothing). Your settings and
+  history stay in `~/.local/share/praetorium`; delete that folder if you want them gone too.
+
+**Doesn't work on Linux yet**
+- The processor's own power use (Linux shows it to administrators only).
+- The link speed of a Wi-Fi connection.
+- Intel graphics: named on the Specs page, but no readings. NVIDIA (with its driver) and AMD graphics have them.
+- The mini panel's key on desktops other than GNOME.
+
+Tried on one laptop with AMD graphics; NVIDIA on Linux is untested on a real card.
+
 ## Good to know
+On Windows (for Linux see above):
 - **Where to keep it**: move the whole extracted folder anywhere you own, for example to `C:\Apps\Praetorium`. Keep `_internal`
   beside `Praetorium.exe`.
 - **Desktop icon and Start with Windows**: the gear button (bottom right in the Cockpit layout, top right in Classic), then the
@@ -65,19 +100,23 @@ say Yes when Windows asks. [What that does](#optional-temperatures-fans-and-driv
   changed or deleted; once you see your history in the new version you can delete it.
 - **Smart App Control** (Windows 11), if it is on, may block programs that aren't code signed, with no "Run anyway". Then run
   Praetorium from the source (below).
-- **Checking the download**: `Get-FileHash .\Praetorium-0.10.0-windows.zip` in PowerShell shows the SHA256, which should match
+- **Checking the download**: `Get-FileHash .\Praetorium-0.11.0-windows.zip` in PowerShell shows the SHA256, which should match
   the release page.
 - **Uninstalling**: turn **Start with Windows** off, quit, and delete the program's folder, the desktop icon, and
   `%LOCALAPPDATA%\Praetorium` (your settings and history: keep it if you may come back; paste that into Explorer's address bar to
   get there). If you set up the sensors, first remove the reader (see below).
 
 ## Needs
+Windows:
 - Windows 11 (built and tested there; Windows 10 may work but is untested).
 - To run models: Ollama and/or llama.cpp (`llama-server` on the PATH).
-- For GPU readings: an NVIDIA card and driver.
+- For GPU readings: an NVIDIA card and driver. AMD and Intel graphics aren't supported on Windows yet: they are named on the
+  Specs page, without readings.
 - For "Open chat" on llama.cpp models: Google Chrome (otherwise your default browser is used).
 
 ## Optional: temperatures, fans and drive health
+Only on Windows; on Linux they need no setup.
+
 Windows doesn't expose these without a driver. On the **Hardware** tab, click **Sensors: off**, then **Set up…** and **Yes**. A
 window shows each step, and Windows asks for permission once or twice (your account must be an administrator). It
 1. installs, only if missing and from their makers with Windows' own `winget`, the
@@ -109,6 +148,8 @@ python hub.py
 ```
 or double-click `Start Praetorium.bat` (no console window).
 
+On Ubuntu: `sudo apt install python3-tk python3-psutil python3-zstandard python3-gi`, then `python3 hub.py`.
+
 | Command | What it does |
 | --- | --- |
 | `python hub.py --tray` | start hidden in the notification area |
@@ -118,7 +159,8 @@ or double-click `Start Praetorium.bat` (no console window).
 `Praetorium.exe` takes the same words; in PowerShell, `.\Praetorium.exe --selftest | Out-Host` shows what it prints.
 
 ## Where it keeps things
-In `%LOCALAPPDATA%\Praetorium`, the same place for every version of `Praetorium.exe`, or next to `hub.py` when run from the source:
+In `%LOCALAPPDATA%\Praetorium`, the same place for every version of `Praetorium.exe`, or next to `hub.py` when run from the source
+(on Linux always `~/.local/share/praetorium`):
 `hub-settings.json` (alert limits and switches), `profiles.json` (your profile settings, made when you
 first save one) and `logs\` (one CSV a day per kind of reading, request and agent logs, llama-server logs). While a model
 runs, the logs get every reading, one a second; otherwise one every 10 seconds, plus every new high of the day. That is about 6 MB
@@ -130,7 +172,7 @@ of files: `.\Praetorium.exe --cleanup | Out-Host` in PowerShell (from the source
 the only network traffic is to the model servers on 127.0.0.1.
 
 ## Safety
-- Hardware access is read only (NVML Get calls only; no fan, RGB, clock or power control).
+- Hardware access is read only (NVML Get calls and the AMD driver's files on Linux; no fan, RGB, clock or power control).
 - One model at a time; programs it didn't start are never stopped or killed.
 - Deleting a model asks first, with Cancel as the default, and cached files only go to the Recycle Bin.
 
@@ -153,7 +195,9 @@ python tests\test_traffic.py
 from fake data.
 
 `python tools\build-exe.py` builds the Windows download with `Praetorium.exe` (PyInstaller) from the last commit; the top of that
-file says how to set it up once.
+file says how to set it up once. `python3 tools/build-deb.py` builds the `.deb` on Ubuntu, with nothing to set up.
+
+Only on Linux: `python3 tests/test_linux.py` and `python3 tests/test_linuxdesk.py`; on both: `test_machine.py`.
 
 ## Licence
 MIT, see `LICENSE`. What is packed into the Windows download, and the programs Praetorium works with, are listed in `THIRD-PARTY-NOTICES.md`.

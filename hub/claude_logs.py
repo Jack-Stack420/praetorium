@@ -17,6 +17,7 @@ import os
 import psutil
 
 from .agentlog import SESSION_ID, AgentLog, ident, number, timestamp
+from .system import LINUX, read
 
 HOME = os.path.join(os.path.expanduser("~"), ".claude")
 IDLE_GRACE = 15.0  # an unfinished run of a session that went idle is closed after this
@@ -35,6 +36,9 @@ def _interrupted(record, content):
 
 def process_alive(pid, proc_start):
     """Is the process that wrote a session file still there (and not a newer one with its pid)?"""
+    if LINUX and str(proc_start or "").isdigit():  # the start time /proc has, in clock ticks since the computer started
+        stat = read(f"/proc/{int(pid)}/stat").rpartition(")")[2].split()
+        return len(stat) > 19 and stat[19] == str(proc_start)
     try:
         created = psutil.Process(pid).create_time()
     except (psutil.Error, ValueError, TypeError):

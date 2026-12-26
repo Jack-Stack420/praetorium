@@ -118,6 +118,8 @@ def sum_host_buffers(lines):
 
 
 class PeakTracker:
+    own_memory = True  # False without a graphics card that has memory of its own to run out of
+
     def __init__(self, on_overflow=None):
         self.on_overflow = on_overflow  # called once per run with (profile name, shared MB)
         self._lock = threading.Lock()
@@ -200,7 +202,7 @@ class PeakTracker:
                 run["pids"].update(r["pid"] for r in mine)
                 self._host.update(dict.fromkeys(run["pids"], run["host"] if run["ready"] else None))
             excess = run["shared"] - run["host"]
-            if run["ready"] and excess > OVERFLOW_MB and not run["warned"]:
+            if self.own_memory and run["ready"] and excess > OVERFLOW_MB and not run["warned"]:
                 run["warned"] = True
                 warn = (run["name"], excess)
         if warn and self.on_overflow:
@@ -216,7 +218,7 @@ class PeakTracker:
         notes = [f"ran {mins:.0f} min" if mins >= 1 else "ran under 1 min"]
         if run["adopted"]:
             notes = [f"tracked {notes[0][4:]} (found already running)"]
-        if run["shared"] - run["host"] > OVERFLOW_MB:
+        if self.own_memory and run["shared"] - run["host"] > OVERFLOW_MB:
             notes.append("VRAM overflowed")
         if run["cpu"]:
             notes.append(f"{run['cpu']:.0f}% on CPU")

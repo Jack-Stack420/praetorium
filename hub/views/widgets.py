@@ -80,7 +80,7 @@ class Tile(tk.Frame):
             self.meter = tk.Canvas(inside, height=5, width=10, bg=theme.BORDER, highlightthickness=0)
             self.meter.pack(fill="x", pady=(2, 3))
             self.meter.bind("<Configure>", lambda e: self._draw_meter())
-        self.sub = tk.Label(inside, text="", bg=theme.SURFACE_2, fg=theme.INK_2, font=("Segoe UI", 8),
+        self.sub = tk.Label(inside, text="", bg=theme.SURFACE_2, fg=theme.INK_2, font=theme.FONT_TINY,
                             anchor="w", justify="left")
         self.sub.pack(fill="x")
         wraps(self.sub, 60)

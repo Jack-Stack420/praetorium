@@ -5,7 +5,7 @@ can't be told. delete() asks, then checks everything again just before it remove
 
 An Ollama model is only ever deleted through Ollama (/api/delete); its folder is only read, to work
 out the space and what shares it. A cached file (Hugging Face, llama.cpp) only goes to the Recycle Bin
-(recyclebin.py), and only from inside its cache folder.
+(recyclebin.py; Linux: the trash, trash.py), and only from inside its cache folder.
 """
 import json
 import os
@@ -14,10 +14,17 @@ from dataclasses import dataclass
 
 import psutil
 
-from . import library, ollama, recyclebin
+from . import library, ollama
 from .profiles import llama_command
 from .runner import IDLE, is_ollama_runner
+from .system import LINUX, say
 
+if LINUX:
+    from . import trash as recyclebin
+else:
+    from . import recyclebin
+
+BIN = say("Recycle Bin", "trash")
 TITLE, REFUSED, FAILED = "Delete model", "Can't delete", "Delete failed"
 # manifest layers that are a model's weights (the rest are templates, licences and settings)
 WEIGHTS = ("application/vnd.ollama.image.model", "application/vnd.ollama.image.projector",
@@ -160,7 +167,7 @@ def _plan_ollama(m, found, profiles, running, state, loaded, servers):
     freed = sum(sizes.values())
     shared = _sizes(weights - set(sizes))
     question = (f"Delete \"{m.name}\" from Ollama?\n\nFrees {library.size_text(freed)}. This is permanent: Ollama "
-                "deletes it for good, not to the Recycle Bin.")
+                f"deletes it for good, not to the {BIN}.")
     if shared:
         holders = sorted(n for n, b in others.items() if b & set(shared))
         copies = [f"Praetorium's own copy {n}" if library.DERIVED.fullmatch(n) else n for n in holders]
@@ -320,12 +327,12 @@ def _plan_files(m, found, profiles, running, state, servers, dirs):
 
     problem = recyclebin.problem(move)
     if problem:
-        raise Refused(f"\"{m.name}\" can't go to the Recycle Bin, so it stays. Praetorium never deletes it for good."
+        raise Refused(f"\"{m.name}\" can't go to the {BIN}, so it stays. Praetorium never deletes it for good."
                       f"\n\n{problem}")
 
     files = "\n".join(sorted({"  " + os.path.basename(p) for p in targets}))
-    question = (f"Delete \"{m.name}\"?\n\nMoves {library.size_text(freed)} to the Recycle Bin:\n{files}\n\n"
-                "The space is freed only once you empty the Recycle Bin.")
+    question = (f"Delete \"{m.name}\"?\n\nMoves {library.size_text(freed)} to the {BIN}:\n{files}\n\n"
+                f"The space is freed only once you empty the {BIN}.")
     if keep_addons:
         question += "\n\nIts image add-on stays: other files of this model use it."
 
@@ -338,10 +345,10 @@ def _plan_files(m, found, profiles, running, state, servers, dirs):
         left = [p for p in targets if os.path.lexists(p)]
         if left:
             moved = [os.path.basename(p) for p in targets if p not in left]
-            raise OSError(f"{failure or 'Windows did not move everything.'}\n\nStill in place: "
+            raise OSError(f"{failure or say('Windows', 'The system') + ' did not move everything.'}\n\nStill in place: "
                           f"{', '.join(os.path.basename(p) for p in left)}"
-                          + (f"\nIn the Recycle Bin (Restore puts them back): {', '.join(moved)}" if moved else ""))
-        return (f"Moved \"{m.name}\" to the Recycle Bin. Empty it to free "
+                          + (f"\nIn the {BIN} (Restore puts them back): {', '.join(moved)}" if moved else ""))
+        return (f"Moved \"{m.name}\" to the {BIN}. Empty it to free "
                 f"{library.size_text(freed)}.")
 
     return Plan(m.name, question, (tuple(move), tuple(sorted(sizes.items()))), freed, run)
@@ -363,7 +370,7 @@ def plan(key, profiles, running=None, state=IDLE, **look):
         return _plan_ollama(m, found, profiles, running, state, loaded, servers)
     if m.source == library.FOLDER:
         raise Refused(f"\"{m.name}\" is in an ordinary folder, not a model cache. Praetorium deletes nothing there: "
-                      f"use Open folder and delete it in Explorer.\n\n{m.folder}")
+                      f"use Open folder and delete it in {say('Explorer', 'the file manager')}.\n\n{m.folder}")
     dirs = library.cache_dirs(env, look.get("home"))
     return _plan_files(m, found, profiles, running, state, servers, dirs)
 

@@ -17,6 +17,7 @@ import time
 from .dailycsv import DailyCsv
 from .profiles import LOG_DIR
 from .runner import is_ollama_runner
+from .system import LINUX, say
 
 MB = 1024 * 1024
 # Process names treated as "model runners" (matched against the name without .exe)
@@ -80,7 +81,36 @@ def _add_column(path, columns):
         pass
 
 
-class WindowsSampler:
+class Sampler:
+    """What the samplers of both systems share."""
+
+    def __init__(self, ps):
+        self.ps = ps
+        self.kinds = {}  # pid -> (name, label, is_cli); looked up once per process
+
+    def classify(self, pid, name):
+        """(label to show, True if it is a short-lived ollama CLI command)."""
+        known = self.kinds.get(pid)
+        if known and known[0] == name:
+            return known[1], known[2]
+        label, cli = stem(name), False
+        try:
+            low = label.lower()
+            if low == "llama-server" and is_ollama_runner(self.ps.Process(pid)):
+                label = "Ollama runner"
+            elif low == "ollama":  # the service is `ollama serve`; anything else is a command
+                args = [a.lower() for a in self.ps.Process(pid).cmdline()[1:]]
+                if args[:1] == ["runner"]:
+                    label = "Ollama runner"
+                elif "serve" not in args:
+                    cli, label = True, "ollama CLI"
+        except self.ps.Error:  # already gone, or can't be inspected
+            cli = label.lower() == "ollama"
+        self.kinds[pid] = (name, label, cli)
+        return label, cli
+
+
+class WindowsSampler(Sampler):
     """Reads Windows' own GPU memory counters (same source as Task Manager), the process list and psutil."""
 
     COUNTERS = {
@@ -94,10 +124,10 @@ class WindowsSampler:
         import psutil
         import win32pdh
         from .winperf import process_list
-        self.ps, self.pdh, self.process_list = psutil, win32pdh, process_list
+        super().__init__(psutil)
+        self.pdh, self.process_list = win32pdh, process_list
         self.fmt = getattr(win32pdh, "PDH_FMT_LARGE", 0x400)
         self.query, self.handles, self.built_at, self.llm_pids = None, {}, 0.0, set()
-        self.kinds = {}  # pid -> (name, label, is_cli); looked up once per process
 
     def _build(self):
         pdh = self.pdh
@@ -131,27 +161,6 @@ class WindowsSampler:
             return int(instance.split("_")[1])
         except (IndexError, ValueError):
             return None
-
-    def classify(self, pid, name):
-        """(label to show, True if it is a short-lived ollama CLI command)."""
-        known = self.kinds.get(pid)
-        if known and known[0] == name:
-            return known[1], known[2]
-        label, cli = stem(name), False
-        try:
-            low = label.lower()
-            if low == "llama-server" and is_ollama_runner(self.ps.Process(pid)):
-                label = "Ollama runner"
-            elif low == "ollama":  # the service is `ollama serve`; anything else is a command
-                args = [a.lower() for a in self.ps.Process(pid).cmdline()[1:]]
-                if args[:1] == ["runner"]:
-                    label = "Ollama runner"
-                elif "serve" not in args:
-                    cli, label = True, "ollama CLI"
-        except self.ps.Error:  # already gone, or can't be inspected
-            cli = label.lower() == "ollama"
-        self.kinds[pid] = (name, label, cli)
-        return label, cli
 
     def sample(self):
         ps = self.ps
@@ -194,8 +203,10 @@ class WindowsSampler:
 class Monitor:
     """Samples on a background thread, keeps an hour of history, logs events and a CSV."""
 
-    def __init__(self, sampler=None, interval=1.0, history_secs=3600, log_dir=LOG_DIR):
-        self.sampler, self.interval = sampler, interval
+    def __init__(self, sampler=None, interval=1.0, history_secs=3600, log_dir=LOG_DIR, graphics=None):
+        """`graphics`: machine.Graphics; None is a graphics card, as before there was a choice."""
+        self.sampler, self.interval, self.graphics = sampler, interval, graphics
+        self._unknown = 8192 if graphics is None or graphics.live else 0  # MB of VRAM, until it is known
         self.listeners = []  # called with every sample's process rows (e.g. tuning peaks)
         self.context_source = None  # returns the tokens in use, or None
         self.points = collections.deque(maxlen=int(history_secs / interval) + 10)
@@ -290,12 +301,17 @@ class Monitor:
 
     def run(self):
         try:
-            if self.sampler is None:
-                self.sampler = WindowsSampler()
-            name, total = detect_gpu()
-            self.gpu_name, self.vram_total = name or "GPU", total or 8192
+            if LINUX and self.graphics:
+                from .linux import LinuxSampler
+                self.sampler = self.sampler or LinuxSampler(self.graphics)
+                name, total = self.graphics.name, self.graphics.memory_mb[0]
+            else:
+                self.sampler = self.sampler or WindowsSampler()
+                name, total = detect_gpu()
+            self.gpu_name, self.vram_total = name or "GPU", total or self._unknown
         except ImportError as e:
-            self.error = f"Missing package ({e.name}). Run:  pip install psutil pywin32"
+            self.error = f"Missing package ({e.name}). " + say("Run:  pip install psutil pywin32",
+                                                               "Run:  sudo apt install python3-psutil")
             return
         while not self._quit.is_set():
             t0 = time.time()
@@ -310,5 +326,5 @@ class Monitor:
     def data(self):
         with self.lock:
             return {"points": list(self.points), "procs": list(self.procs), "events": list(self.events)[-60:],
-                    "ram_total": self.ram_total, "vram_total": self.vram_total or 8192, "gpu": self.gpu_name,
+                    "ram_total": self.ram_total, "vram_total": self.vram_total or self._unknown, "gpu": self.gpu_name,
                     "error": self.error, "log_path": self.csv.path}

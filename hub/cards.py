@@ -6,6 +6,7 @@ import datetime as dt
 
 from .agentlog import TOKENS
 from .gpu import HARDWARE, GpuAlert, reason_names
+from .system import LINUX, say
 from .tuning import OVERFLOW_MB
 
 
@@ -18,7 +19,7 @@ def fmt(mb):
 
 
 def ram_limit(mb):
-    """The label of a chart's RAM line. The total is what Windows can use, a little under the sticks' size
+    """The label of a chart's RAM line. The total is what the system can use, a little under the sticks' size
     (the firmware keeps some); the installed size is on the Memory and Specs pages."""
     return f"{fmt(mb)} usable" if mb else ""
 
@@ -46,11 +47,11 @@ def stop(running):
 
 def chat(running):
     if running and running.kind == "ollama":
-        text = "Opens a PowerShell window running `ollama run` for this model."
+        text = f"Opens a {say('PowerShell', 'terminal')} window running `ollama run` for this model."
     elif running:
         text = f"Opens the chat page on http://127.0.0.1:{running.port} in its own Chrome window."
     else:
-        text = "Opens a chat with the running model: a Chrome window for llama.cpp, PowerShell for Ollama."
+        text = "Opens a chat with the running model: a Chrome window for llama.cpp, " + say("PowerShell for Ollama.", "a terminal for Ollama.")
     return "Open chat", text, None
 
 
@@ -71,17 +72,26 @@ def copy_command():
 
 def server_log():
     return ("Open server log", "Opens the selected profile's latest llama-server log, or Ollama's server.log, "
-                               "in Notepad.", None)
+            + say("in Notepad.", "in the text editor. When Ollama runs as a service it writes to the system journal instead; "
+                                 "journalctl -u ollama  shows that."), None)
 
 
-def vram(point, total):
+def vram(point, total, builtin=False):
     example = f"{fmt(point['gd'])} of {fmt(total)} used, {fmt(max(0, total - point['gd']))} free." if point else None
+    if builtin:
+        return ("GPU memory", "This graphics chip is part of the processor and has no memory of its own. This is the part of "
+                              "the system RAM set aside for it at start (its size is a firmware setting), used by all "
+                              "programs. It can borrow more: see Shared GPU.", example)
     return ("GPU VRAM", "Memory on the graphics card, used by all programs. A model must fit here to run at "
                         "full speed.", example)
 
 
-def shared(point, excess):
-    text = ("System RAM that Windows lets the GPU use. Weights a model pins there on purpose (--load-mode none) "
+def shared(point, excess, builtin=False):
+    if builtin:
+        return ("Shared GPU memory", "More system RAM the graphics chip has borrowed, beside the part set aside for it. Both are "
+                                     "the same memory sticks, so using it is normal and no slower.",
+                f"All programs: {fmt(point['gs'])}. Model runners: {fmt(point['ms'])}." if point else None)
+    text = (f"System RAM that {say('Windows', 'Linux')} lets the GPU use. Weights a model pins there on purpose (--load-mode none) "
             f"are not overflow. Praetorium warns when the model has more than {fmt(OVERFLOW_MB)} beyond that.")
     example = None
     if point:
@@ -119,6 +129,10 @@ SEGMENTS = {
 }
 
 
+if LINUX:
+    SEGMENTS["Other apps"] = "GPU memory used by the desktop, the browser and everything else that isn't the model."
+
+
 def segment(label, mb, legend):
     return label, SEGMENTS.get(label, ""), f"Now: {legend}" + ("" if "GB" in legend else " GB")
 
@@ -131,13 +145,15 @@ def context(line):
 
 # ---- GPU
 def gpu_alert_text(alert):
+    if not alert.gives_reasons:
+        return f"Alerts at {alert.temp:g} °C for {alert.seconds:g} s." if alert.temp else "Temperature alert off."
     hardware = f"a hardware slowdown held {GpuAlert.HOLD:g} s"
     if not alert.temp:
         return f"Temperature alert off; {hardware} alerts."
     return f"Alerts at {alert.temp:g} °C for {alert.seconds:g} s, or {hardware}."
 
 
-def gpu_tile(key, latest, alert):
+def gpu_tile(key, latest, alert, builtin=False):
     p = latest or {}
     value = p.get(key)
     if key == "temp":
@@ -147,12 +163,14 @@ def gpu_tile(key, latest, alert):
     if key == "power":
         limit = p.get("limit")
         example = None if value is None else f"Now {value:.1f} W" + (f" of a {limit:.0f} W limit." if limit else ".")
+        if builtin:
+            return "Power", "What the whole processor draws now, its graphics part included. It isn't measured apart.", example
         return "Power", "What the card draws now. Reaching its power limit under load is normal.", example
     if key == "gfx":
         return ("Core clock", "How fast the GPU cores run. It drops when idle.",
                 None if value is None else f"Now {value} MHz.")
     if key == "mem":
-        return "Memory clock", "How fast the VRAM runs.", None if value is None else f"Now {value} MHz."
+        return "Memory clock", ("How fast the system RAM runs, which it shares." if builtin else "How fast the VRAM runs."), None if value is None else f"Now {value} MHz."
     if key == "fan":
         return ("Fan", "Fan speed. 0% at idle is normal: the fans stop when the card is cool.",
                 None if value is None else f"Now {value}%.")
@@ -179,15 +197,18 @@ def slowdown(bits):
                           f"{GpuAlert.HOLD:g} s.", f"NVIDIA's names now: {names}." if names else None)
 
 
-def gpu_detail(key):
+def gpu_detail(key, maker="NVIDIA", builtin=False):
     """The Graphics page's detail lines."""
+    if key == "card" and builtin:
+        return ("Graphics chip", "The driver, and its memory. It is part of the processor and has no memory of its own: some "
+                                 "system RAM is set aside for it, and it borrows more when it needs it.", None)
     return {"fans": ("Fans", "Each fan's speed as a share of its top speed, and in turns a minute. 0 at idle is "
                              "normal: the fans stop while the card is cool. Read only; Praetorium never sets them."),
             "clocks": ("Clocks", "The core and memory clocks now, against the most the card allows. Below the "
                                  "most is normal when it isn't busy."),
             "power": ("Power", "What the card draws now, the limit it holds to, and the limit it came with. A lower "
                                "limit than the default was set on purpose (for example for training)."),
-            "card": ("Card", "The NVIDIA driver version, the PCIe link now and the most it can use (it drops to a "
+            "card": ("Card", f"The {maker} driver version, the PCIe link now and the most it can use (it drops to a "
                              "slower link when idle to save power), and the card's memory.")}[key] + (None,)
 
 
@@ -287,7 +308,7 @@ def setting(key, s):
                 else f"Saved: after an alert, nothing more until under {rearm:g} °C.")
     if key in HEAT_CARDS:
         title, what = HEAT_CARDS[key]
-        return (title, f"{what} Needs the Sensors switch. 0 = off.",
+        return (title, f"{what}{say(' Needs the Sensors switch.', '')} 0 = off.",
                 _off(v, f"Saved: {v:g} °C for {s['heat_alert_seconds']:g} s in a row."))
     if key == "heat_alert_seconds":
         return ("Heat held for", "How long a temperature must stay at or above its limit before the warning. It "
@@ -295,7 +316,7 @@ def setting(key, s):
                 f"Saved: {v:g} s.")
     if key == "fan_stop_alert_seconds":
         return ("Fan stopped for", "Warns when a fan that has been spinning reads 0 RPM this long. A fan reading 0 "
-                                   "since the sensor reader started is ignored. Needs the Sensors switch. 0 = off.",
+                                   "since the sensor reader started is ignored." + say(" Needs the Sensors switch.", "") + " 0 = off.",
                 _off(v, f"Saved: {v:g} s."))
     if key == "claude_long_run_minutes":
         return ("Claude Code long run", "An alert when a run has been going this long, counted from the prompt, "
@@ -358,6 +379,28 @@ HARDWARE_CARDS = {
 }
 
 
+if LINUX:
+    HARDWARE_CARDS = {key: (title, text.replace(" Needs the Sensors switch.", "")) for key, (title, text) in
+                      HARDWARE_CARDS.items()}
+    HARDWARE_CARDS.update({
+        "cpu": ("Processor use", "How busy all the processor's threads are together, averaged over the last second."),
+        "mhz": ("Clock speed", "The processor's speed right now, averaged over its cores. Above base means boost."),
+        "handles": ("Open files", "Files, connections and so on that programs hold open. A number that only ever grows "
+                                  "points to a leaking program."),
+        "uptime": ("Up time", "How long since this computer was started."),
+        "used": ("In use", "RAM that programs and Linux are using now."),
+        "avail": ("Available", "RAM a program could get at once: free, plus cache Linux would give up."),
+        "cached": ("Cached", "Files Linux keeps in spare RAM so they open faster. It is given up as soon as something needs "
+                             "the room."),
+        "commit": ("Committed", "Memory programs have been promised. Linux promises more than there is, as most of it is "
+                                "never used, so passing the limit shown is normal."),
+        "pagefile": ("Swap", "The part of the swap space on disk that is in use."),
+        "busy": ("Busy", "How much of the time the drive had work to do. A hard disk can be 100% busy at a low speed."),
+        "drivetemp": ("Drive temperature", "As the drive reports it, read every 10 s. A hard disk is only asked after it has "
+                                           "been used, so it can go to sleep; the old value then shows its age."),
+    })
+
+
 def sensor_switch(state, detail):
     text = ("Reads CPU, motherboard, memory and drive temperatures, fan speeds, power and voltages through a "
             "small reader that runs as administrator. It only reads: it never changes a fan or any setting. "
@@ -371,6 +414,13 @@ BOARD = {"Temperatures": "Temperature sensors on the motherboard's chip. The boa
                  "fan is stopped.",
          "Voltages": "Voltages the board's chip measures. Numbered ones aren't labelled by the board, and may "
                      "need scaling to mean anything."}
+
+
+if LINUX:
+    BOARD = {"Temperatures": "Temperature sensors of the motherboard, or the laptop's own controller. Few say where they sit, "
+                             "so most are only numbered.",
+             "Fans": "Speed of each fan. 0 RPM: it is stopped, as a cool laptop's is, or nothing is plugged in.",
+             "Voltages": BOARD["Voltages"]}
 
 
 def board(what):
@@ -392,10 +442,17 @@ def thread(index, kind, core, value):
 
 
 def volumes(lines):
-    return "Volumes", "Space on each drive letter of this drive.", "\n".join(lines) or None
+    return "Volumes", say("Space on each drive letter of this drive.", "Space on each folder this drive is mounted at."), "\n".join(lines) or None
 
 
 def drive_health():
+    if LINUX:
+        return ("Drive health", "Bad: the drive's own check failed. Warning: pending or uncorrectable sectors above 0, more "
+                                "reallocated sectors than when Praetorium first saw the drive, SSD life below 10 %, or the "
+                                "drive's own check says caution. OK: everything else. One notification when a drive gets worse.",
+                "Values are what the drive last told the system's drive service (UDisks), read only (no serial numbers), looked "
+                "at every 10 minutes. Written and read are decimal, as drive makers count: 1 GB = 10^9 bytes, 1 TB = 10^12 "
+                "bytes. USB drives often say nothing.")
     return ("Drive health", "Bad: Windows says the drive is unhealthy, or the drive's own check failed. "
                             "Warning: pending or uncorrectable sectors above 0, more reallocated sectors than "
                             "when Praetorium first saw the drive, SSD life below 10 %, or the drive's own check "
@@ -407,13 +464,13 @@ def drive_health():
 
 
 def adapter(name, ip):
-    return ("Network adapter", "The connected adapter being shown. Virtual adapters (VMware, WSL) are left out.",
+    return ("Network adapter", f"The connected adapter being shown. Virtual adapters ({say('VMware, WSL', 'bridges, VPNs')}) are left out.",
             f"{name or 'None'} · local IP address {ip or 'none'}")
 
 
 def top_programs(what):
     text = ("Share of the whole processor each program used over the last few seconds." if what == "CPU" else
-            "Private RAM each program holds (Task Manager's \"Memory\").")
+            "Private RAM each program holds" + say(" (Task Manager's \"Memory\").", "."))
     return (f"Top programs by {what}", text + " A program's processes are added up (the number in brackets). "
                                              "Only program names are read.", None)
 

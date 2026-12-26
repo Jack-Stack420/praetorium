@@ -26,6 +26,7 @@ import time
 from . import history, settings
 from .drivehealth import FILE as DRIVE_HEALTH
 from .profiles import LOG_DIR
+from .system import say
 
 CSV_NAME = history.RAW_NAME  # hub-<kind>-YYYY-MM-DD.csv
 SERVER_NAME = re.compile(r"server-.+-(\d{8})-\d{6}\.log")
@@ -192,7 +193,7 @@ def question(to_delete, kept, keep_days, allowed):
         first, last = _day(to_delete[0][0]), _day(to_delete[-1][0])
         when = f"from {first}" if first == last else f"from {first} to {last}"
         return "delete", (f"Delete {_files(len(to_delete))} of old logs, {when}? This frees "
-                          f"{_mb(sum(s for _, s, _ in to_delete))}.\n\nThey are deleted for good, not moved to the Recycle Bin. "
+                          f"{_mb(sum(s for _, s, _ in to_delete))}.\n\nThey are deleted for good, not moved to the {say('Recycle Bin', 'trash')}. "
                           f"{keep}, and the History tab keeps its summary of every deleted day.{left}\n\n{later}")
     if allowed:
         return "nothing", f"There are no old logs to delete now. {keep}. {later}{left}"

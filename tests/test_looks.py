@@ -24,6 +24,7 @@ sys.argv[1:] = ARGS
 
 from hub import dialogs, looks, settings, theme, winstyle  # noqa: E402
 from hub.app import SETTINGS, HubApp  # noqa: E402
+from hub.system import LINUX  # noqa: E402
 
 BIG = (-9000, 0, -5000, 3000)  # room for every layout
 FULL_HD = (-9000, 0, -7080, 1032)  # 1920 x 1080 with a taskbar
@@ -370,14 +371,16 @@ class Window(unittest.TestCase):
         self.assertEqual((app.winfo_width(), app.winfo_height()), looks.LAYOUTS["Tower"].size)
 
     def test_it_stays_on_the_screen(self):
-        app = self.open(areas=[FULL_HD])
-        app.geometry("+-7500+600")
+        # a window manager on Linux may keep windows off places that aren't there
+        area = (0, 0, 1920, 1032) if LINUX else FULL_HD
+        app = self.open(areas=[area])
+        app.geometry(f"+{area[0] + 1500}+600")
         golden.settle(app)
         app.set_look(layout="Workbench")
         golden.settle(app)
-        self.assertLessEqual(app.winfo_x() + app.winfo_width(), FULL_HD[2])
-        self.assertLessEqual(app.winfo_y() + app.winfo_height(), FULL_HD[3])
-        self.assertGreaterEqual(app.winfo_x(), FULL_HD[0])
+        self.assertLessEqual(app.winfo_x() + app.winfo_width(), area[2] + (2 if LINUX else 0))  # its border there
+        self.assertLessEqual(app.winfo_y() + app.winfo_height(), area[3])
+        self.assertGreaterEqual(app.winfo_x(), area[0])
 
     def test_a_choice_that_cannot_be_saved(self):
         app = self.open()
@@ -411,7 +414,7 @@ class Window(unittest.TestCase):
         for width in range(1040, 1061):
             app.geometry(f"{width}x700")
             app.update()
-        tile = app.tabs["Models"][1][1].t_shared
+        tile = app.tabs["Models"][1][1].tiles["shared"]
         self.assertEqual(int(tile.sub.cget("width")), 1)
 
 

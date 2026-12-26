@@ -4,6 +4,7 @@ hub\\ is copied to a temporary folder and run from there. The model caches are t
 small files, and Ollama is a fake on a random port: the real folders and port 11434 are never
 touched, and no model is loaded.
 """
+import gc
 import json
 import os
 import shutil
@@ -23,19 +24,24 @@ sys.path.insert(0, WORK)
 sys.dont_write_bytecode = True
 
 from hub import dialogs, library, ollama, profile_form, recyclebin, removal, theme  # noqa: E402
+from hub.machine import Machine  # noqa: E402
 from hub.profiles import Profile, ProfileStore, llama_command  # noqa: E402
 from hub.runner import IDLE, READY, STARTING  # noqa: E402
+from hub.system import LINUX  # noqa: E402
 from hub.views import library as library_view, profiles as profiles_view  # noqa: E402
 
+WINDOWS_ONLY = unittest.skipIf(LINUX, "the Recycle Bin's own rules")
+BIN = removal.recyclebin  # recyclebin.py, or trash.py on Linux
+
 ollama.PORT = 1  # until a fake is up: nothing here may reach the real one
-REAL_MOVE = recyclebin.move
+REAL_MOVE = BIN.move
 
 
 def no_bin(paths):
     raise AssertionError("a test reached the real Recycle Bin")
 
 
-recyclebin.move = no_bin  # tests that delete files put their own fake bin here
+BIN.move = no_bin  # tests that delete files put their own fake bin here
 
 
 def tearDownModule():
@@ -367,12 +373,13 @@ class AddButton(Folders):
         super().setUp()
         self.root = tk.Tk()
         self.root.withdraw()
+        self.addCleanup(self.let_go)
         self.addCleanup(self.root.destroy)
         theme.apply(self.root)
         self.path = os.path.join(self.home, "profiles.json")
         store = ProfileStore(self.path)
         runner = types.SimpleNamespace(profile=None, state=IDLE)  # nothing here can be started
-        core = types.SimpleNamespace(save_profile=store.upsert, command_text=str, found=None,
+        core = types.SimpleNamespace(machine=Machine(), save_profile=store.upsert, command_text=str, found=None,
                                      model_problem=lambda p: None, models_found=store.detected)
         self.app = types.SimpleNamespace(store=store, runner=runner, core=core, panes=[],
                                          tips=types.SimpleNamespace(add=lambda *a: None, hide=lambda: None))
@@ -384,6 +391,11 @@ class AddButton(Folders):
         self.asked = []
         real = profiles_view.edit_profile
         self.addCleanup(setattr, profiles_view, "edit_profile", real)
+
+    def let_go(self):
+        """Python may tidy up a closed window later, on any thread, and Tcl ends the program if it is another one."""
+        self.root = self.app = self.pane = self.models_tab = None
+        gc.collect()
 
     def answer(self, save):
         def window(parent, profile, title, check=None):
@@ -609,7 +621,9 @@ class FileDelete(Folders):
         self.moved = []
         self.profiles, self.servers, self.running, self.state = [], [], None, IDLE
         self.capacity, self.held, self.nuke, self.drive = 10 ** 9, 0, False, 3
-        self.fake(recyclebin, "move", self.move)
+        self.fake(BIN, "move", self.move)
+        self.fake(BIN, "problem", BIN.problem if not LINUX else lambda items: self.no_trash)
+        self.no_trash = ""
         self.fake(recyclebin, "turned_off", lambda: False)
         self.fake(recyclebin, "volume", lambda path: ("X:\\", self.drive, "{fake}"))
         self.fake(recyclebin, "bin_settings", lambda guid: (self.capacity, self.nuke))
@@ -650,6 +664,15 @@ class FileDelete(Folders):
         return os.path.join(".cache", "huggingface", "hub", *parts)
 
 
+def junction(target, path):
+    """A folder that is really another one, made without rights."""
+    if LINUX:
+        os.symlink(target, path)
+    else:
+        import _winapi
+        _winapi.CreateJunction(target, path)
+
+
 class DeleteFiles(FileDelete):
     def setUp(self):
         super().setUp()
@@ -662,7 +685,7 @@ class DeleteFiles(FileDelete):
     def test_last_model_takes_the_repo_folder_to_the_bin(self):
         title, text = self.delete("org/solo:Q4_0")
         question = self.asked[0]
-        for words in ('"org/solo:Q4_0"', "3 MB", "Recycle Bin", "solo-Q4_0.gguf", "mmproj-solo.gguf", "empty"):
+        for words in ('"org/solo:Q4_0"', "3 MB", removal.BIN, "solo-Q4_0.gguf", "mmproj-solo.gguf", "empty"):
             self.assertIn(words, question)
         self.assertEqual((title, self.moved), (removal.TITLE, [self.in_hub("models--org--solo"),
                                                                self.in_hub(".locks", "models--org--solo")]))
@@ -728,17 +751,18 @@ class DeleteFiles(FileDelete):
             self.servers = [["llama-server", "-m", self.file]]
 
         def bin_fills():
-            self.held = self.capacity
+            self.held, self.no_trash = self.capacity, "Too big"
 
         def file_grows():
             self.put(self.file, 5 * 1024 ** 2)
 
         for change, word in ((add_profile, "Late"), (start_server, "has it open"), (bin_fills, "Too big"),
                              (file_grows, "changed")):
-            self.profiles, self.servers, self.held = [], [], 0
+            self.profiles, self.servers, self.held, self.no_trash = [], [], 0, ""
             self.assert_refused("org/solo:Q4_0", word, ask=change)
             self.assertEqual(len(self.asked), 1)
 
+    @WINDOWS_ONLY
     def test_what_cannot_be_binned_stays(self):
         def refused(word):
             self.assert_refused("org/solo:Q4_0", "never deletes it for good", word)
@@ -758,10 +782,12 @@ class DeleteFiles(FileDelete):
         self.fake(recyclebin, "turned_off", lambda: True)
         refused("not to use")
 
+    @WINDOWS_ONLY
     def test_a_file_in_use_stops_all_of_them(self):
         with open(self.addon, "rb"):
             self.assert_refused("org/solo:Q4_0", "has this file open")
 
+    @WINDOWS_ONLY
     def test_too_long_a_path(self):
         self.fake(recyclebin, "LONGEST", 20)
         self.assert_refused("org/solo:Q4_0", "too long")
@@ -770,25 +796,33 @@ class DeleteFiles(FileDelete):
         def fails(paths):
             raise OSError("fake failure")
 
-        self.fake(recyclebin, "move", fails)
+        self.fake(BIN, "move", fails)
         title, text = self.delete("org/solo:Q4_0")
         self.assertEqual(title, removal.FAILED)
         self.assertIn("fake failure", text)
         self.assertTrue(os.path.exists(self.file) and os.path.exists(self.addon))
+
+    def test_no_trash_there(self):
+        """Linux: a drive without a trash, or no python3-gi."""
+        self.fake(BIN, "problem", lambda items: "no trash here")
+        self.assert_refused("org/solo:Q4_0", "never deletes it for good", "no trash here")
+        self.assertEqual(self.asked, [])
 
     def test_linked_folder_is_not_followed(self):
         outside = os.path.join(self.home, "outside")
         kept = self.put(os.path.join(outside, "far-Q4_0.gguf"), 5)
         snapshots = os.path.join(self.hub, "models--org--far", "snapshots")
         os.makedirs(snapshots)
-        import _winapi
-        _winapi.CreateJunction(outside, os.path.join(snapshots, "abc"))  # needs no rights
-        self.assert_refused("org/far:Q4_0", "touches nothing outside")
-        _winapi.CreateJunction(outside, os.path.join(self.hub, "models--org--away"))
+        junction(outside, os.path.join(snapshots, "abc"))  # needs no rights
+        if LINUX:  # a linked snapshot isn't even listed there
+            self.assertNotIn("org/far:Q4_0", [m.name for m in self.scan().models])
+        else:
+            self.assert_refused("org/far:Q4_0", "touches nothing outside")
+        junction(outside, os.path.join(self.hub, "models--org--away"))
         self.put(os.path.join(outside, "snapshots", "abc", "away-Q4_0.gguf"), 5)
         self.assert_refused("org/away:Q4_0", "touches nothing outside")
         os.makedirs(os.path.join(self.hub, "models--org--solo", "blobs"))
-        _winapi.CreateJunction(outside, os.path.join(self.hub, "models--org--solo", "blobs", "j"))
+        junction(outside, os.path.join(self.hub, "models--org--solo", "blobs", "j"))
         self.assert_refused("org/solo:Q4_0", "linked folder")
         self.assertTrue(os.path.exists(kept))
 
@@ -863,6 +897,7 @@ class DeleteSimulatedLinks(FileDelete):
         self.assert_refused("org/l:Q4_0", "linked from outside")
 
 
+@WINDOWS_ONLY
 @unittest.skipUnless(os.environ.get("HUB_TEST_RECYCLE"), "uses the real Recycle Bin: set HUB_TEST_RECYCLE=1")
 class RealBin(unittest.TestCase):
     """Windows itself, with tiny files made here. Leaves them in the Recycle Bin."""
@@ -890,6 +925,9 @@ class RealBin(unittest.TestCase):
 
 
 class DeleteDialog(unittest.TestCase):
+    def setUp(self):
+        self.addCleanup(gc.collect)  # as AddButton.let_go()
+
     def test_cancel_is_the_default(self):
         root = tk.Tk()
         self.addCleanup(root.destroy)

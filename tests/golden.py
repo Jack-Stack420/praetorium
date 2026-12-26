@@ -52,11 +52,17 @@ from hub import (app as app_module, core as core_module, dialogs, gpu as gpu_mod
 from hub.agents import AgentMonitor  # noqa: E402
 from hub.gpu import GpuMonitor  # noqa: E402
 from hub.hardware import HardwareMonitor  # noqa: E402
+from hub.machine import Machine  # noqa: E402
 from hub.profiles import ProfileStore  # noqa: E402
 from hub.runner import IDLE, READY  # noqa: E402
 from hub.sampler import Monitor  # noqa: E402
 from hub.traffic import TrafficMonitor  # noqa: E402
+from hub.system import LINUX  # noqa: E402
 from hub.views import tips as tips_module  # noqa: E402
+
+if LINUX:
+    from hub import xscreens
+    xscreens._run = lambda *command: ""  # the desktop isn't asked for its size
 
 CALLS = []  # what would have left the Hub, in order
 
@@ -517,7 +523,7 @@ def sample(made, t, i):
 
 def core_options(made, folder):
     return {k: v for k, v in made.items() if k != "fill"} | {
-        "tray": None, "settings_path": os.path.join(folder, "hub-settings.json")}
+        "tray": None, "machine": Machine(), "settings_path": os.path.join(folder, "hub-settings.json")}
 
 
 def fix_usage(core, case):

@@ -15,6 +15,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from hub import cards, drivehealth, gpu, hwtext, sensors, specs, tabtext  # noqa: E402
 from hub.hardware import HardwareMonitor  # noqa: E402
+from hub.system import LINUX, say  # noqa: E402
+
+WINDOWS_ONLY = unittest.skipIf(LINUX, "read by the Windows sensor program or its counters")
 
 NOW = 1_800_000_000.0
 GB = 1024 ** 3
@@ -178,6 +181,7 @@ class Warnings(unittest.TestCase):
 
 
 # ---- the Drives page's words
+@WINDOWS_ONLY
 class DriveText(unittest.TestCase):
     def test_lines(self):
         reading = sensors.parse(reader_file())
@@ -453,6 +457,7 @@ GPU_DETAIL = {"name": "Demo Graphics 8GB", "vram": 8 * GB, "driver": "600.10", "
 
 
 class RamTotal(unittest.TestCase):
+    @WINDOWS_ONLY
     def test_both_readers_give_windows_total(self):
         import psutil
         from hub.winperf import WindowsSource
@@ -487,7 +492,7 @@ class Specs(unittest.TestCase):
             "  BIOS F1 (2024-01-15)",
             "Drives: Disk 0: Demo SATA SSD, 512 GB, SSD, SATA",
             "  Disk 1: DEMO-HDD-2000, 2.0 TB, HDD, SATA",
-            "Windows: Windows 11 Pro",
+            f"{say('Windows', 'System')}: Windows 11 Pro",
             "  version 24H2, build 26100.1000",
             "Displays: Demo Monitor A: 2560 x 1440, 144 Hz, 100 % scaling, main screen",
             "  Demo Monitor B: 1920 x 1080, 60 Hz, 125 % scaling"])

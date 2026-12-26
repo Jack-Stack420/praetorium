@@ -33,7 +33,7 @@ class SpecsTab(ttk.Frame):
             column.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 20, 0))
             body.columnconfigure(i, weight=1, uniform="specs")
         self.sections = {}  # heading -> its text label
-        for heading, _ in specs.sections({}, {}, [], {}, None):
+        for heading, _ in specs.sections({}, {}, [], {}, None, app.core.machine):
             column = columns[0 if heading in LEFT else 1]
             tk.Label(column, text=heading, bg=theme.SURFACE, fg=theme.INK, font=theme.FONT_BOLD,
                      anchor="w").pack(fill="x")
@@ -47,7 +47,8 @@ class SpecsTab(ttk.Frame):
 
     def parts(self):
         d = self.app.hardware.data(history=False)
-        return specs.sections(d["specs"], d["fixed"], d["cores"], self.app.gpu.data()["detail"], d["screens"])
+        return specs.sections(d["specs"], d["fixed"], d["cores"], self.app.gpu.data()["detail"], d["screens"],
+                              self.app.core.machine, d["latest"])
 
     def text(self):
         return specs.text(self.parts())

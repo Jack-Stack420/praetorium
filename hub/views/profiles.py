@@ -10,6 +10,7 @@ from ..pane import Pane
 from ..profiles import KINDS, Profile, llama_command
 from ..readout import KIND_NAMES, card_line
 from ..runner import READY
+from ..system import LINUX, say
 from .profile_dialog import edit_profile
 from .widgets import button, copy_button, ellipsize
 
@@ -51,7 +52,7 @@ class ProfileCard(tk.Frame):
         self.name = tk.Label(top, font=theme.FONT_BOLD, fg=theme.INK, anchor="w")
         self.name.pack(side="left", fill="x", expand=True)
         self.full_name = p.name
-        self.line = tk.Label(self, text=card_line(p), font=theme.FONT_SMALL, anchor="w")
+        self.line = tk.Label(self, text=card_line(p, pane.app.core.machine.graphics), font=theme.FONT_SMALL, anchor="w")
         self.line.pack(fill="x")
         self.top = top
         self.name.bind("<Configure>", lambda e: self._fit())
@@ -141,8 +142,8 @@ class ProfilesPane(Pane):
         self.details.tag_configure("m", foreground=theme.INK_2)
         self.details.tag_configure("warn", foreground=theme.WARNING)
         # "char": a value too long for one line (a model name) continues right after its flag
-        self.details.tag_configure("code", font=("Consolas", 9), foreground=theme.INK_3, wrap="char")
-        self.code_font = tkfont.Font(family="Consolas", size=9)
+        self.details.tag_configure("code", font=(theme.MONO, 9), foreground=theme.INK_3, wrap="char")
+        self.code_font = tkfont.Font(family=theme.MONO, size=9)
         self.details_width = 0
         self.details.bind("<Configure>", self._resized)
 
@@ -163,6 +164,9 @@ class ProfilesPane(Pane):
             card.pack(fill="x", pady=(0 if i == 0 else 6, 0))
             for w in (card, card.top, card.tag, card.name, card.line, card.dot):
                 w.bind("<MouseWheel>", self._wheel)
+                if LINUX:  # there the wheel is two more buttons
+                    w.bind("<Button-4>", lambda e: self._scroll(-3))
+                    w.bind("<Button-5>", lambda e: self._scroll(3))
         if not self.ids:
             text = detect.NONE_TITLE if self.store.found else detect.LOOKING
             tk.Label(self.inner, text=text, bg=theme.SURFACE_2, fg=theme.INK, font=theme.FONT_BOLD, pady=16).pack(fill="x")
@@ -199,8 +203,11 @@ class ProfilesPane(Pane):
                 self.list.yview_moveto(bottom - (last - first))
 
     def _wheel(self, event):
+        self._scroll(-3 if event.delta > 0 else 3)
+
+    def _scroll(self, by):
         if self.inner.winfo_height() > self.list.winfo_height():
-            self.list.yview_scroll(-3 if event.delta > 0 else 3, "units")
+            self.list.yview_scroll(by, "units")
 
     def _size_list(self):
         needed = self.inner.winfo_reqheight()
@@ -280,16 +287,17 @@ class ProfilesPane(Pane):
                 if ollama.needs_derived(p):
                     t.insert("end", f"Runs as {ollama.derived_name(p)} (derived model kept by Praetorium)\n", "m")
                 t.insert("end", f"Stays loaded for {p.keep_alive} (keep_alive)\n", "m")
-                t.insert("end", "Open chat starts a PowerShell window running `ollama run`.\n", "m")
+                t.insert("end", f"Open chat starts a {say('PowerShell', 'terminal')} window running `ollama run`.\n", "m")
             if p.notes:
                 t.insert("end", "Notes\n", "h")
                 t.insert("end", p.notes + "\n")
             t.insert("end", "Tuning results\n", "h")
             if p.tuning:
                 for r in p.tuning[-5:][::-1]:
-                    t.insert("end", f"{r.get('date', '?')}: VRAM {r.get('vram_mb', 0) / 1024:.1f} GB, "
-                                    f"RAM {r.get('ram_mb', 0) / 1024:.1f} GB, "
-                                    f"shared {r.get('shared_mb', 0) / 1024:.1f} GB\n")
+                    graphics, ram = self.app.core.machine.graphics, f"RAM {r.get('ram_mb', 0) / 1024:.1f} GB"
+                    t.insert("end", f"{r.get('date', '?')}: " + (
+                        f"{graphics.short_memory_name} {r.get('vram_mb', 0) / 1024:.1f} GB, {ram}, "
+                        f"shared {r.get('shared_mb', 0) / 1024:.1f} GB\n" if graphics.live else f"{ram}\n"))
                     speeds = [f"{label} {r[key]:.1f} tok/s" for label, key in
                               (("writing", "write_tps"), ("reading", "read_tps")) if key in r]
                     if "read_tps" in r and "read_tokens" in r:  # short prompts read slower

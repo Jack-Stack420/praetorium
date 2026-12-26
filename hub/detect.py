@@ -7,18 +7,22 @@ import os
 
 from . import library, ollama
 from .profiles import ROOT, llama_command
+from .system import say
+
+GET_LLAMA = say("open PowerShell and run\nwinget install llama.cpp\n",
+                "get it from\ngithub.com/ggml-org/llama.cpp\nand put llama-server in ~/.local/bin, ")
 
 NONE_TITLE = "No models found"
 NONE_TEXT = ("Praetorium looked for models in Ollama, the Hugging Face and llama.cpp caches and the usual model "
              "folders. Put a model there and it is listed here within half a minute.")
 NEEDS_TEXT = ("Praetorium is working. To run AI models it needs one of two free programs, and neither is on this PC yet:\n\n"
               "1. Ollama (the easier one): install it from ollama.com and get a model in it.\n\n"
-              "2. llama.cpp: open PowerShell and run\nwinget install llama.cpp\nthen put a .gguf model file in your "
+              f"2. llama.cpp: {GET_LLAMA}then put a .gguf model file in your "
               "Downloads folder.\n\n"
               "Then open Praetorium again and your models are listed here. It never downloads a model by itself. Everything "
               "that doesn't need a model works without them.")
-NO_LLAMA = ("To start this model, llama.cpp is needed, and it isn't on this PC yet. Open PowerShell and "
-            "run\nwinget install llama.cpp\nthen open Praetorium again.")
+NO_LLAMA = ("To start this model, llama.cpp is needed, and it isn't on this PC yet. "
+            f"{GET_LLAMA[0].upper()}{GET_LLAMA[1:]}then open Praetorium again.")
 LOOKING = "Looking for models…"
 MISSING_TITLE = "Model not on this PC"
 

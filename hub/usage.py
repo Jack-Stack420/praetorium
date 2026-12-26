@@ -13,10 +13,12 @@ import threading
 import urllib.request
 
 from . import ollama
+from .system import LINUX
 from .tuning import sum_host_buffers
 
 INTERVAL = 5.0  # seconds between polls
-OLLAMA_LOG = os.path.expandvars(r"%LOCALAPPDATA%\Ollama\server.log")
+# Linux: as a service it logs to the system journal, which isn't read (yet); this is where `ollama serve` is often sent to
+OLLAMA_LOG = os.path.expanduser("~/.ollama/logs/server.log") if LINUX else os.path.expandvars(r"%LOCALAPPDATA%\Ollama\server.log")
 OLLAMA_START = 'msg="starting llama-server"'  # one per model load, with the --model file
 LOAD_LINES = ("buffer size", "llama_context:", "n_slots", "load_hparams:", "mtmd_backends:")
 # e.g. "load_tensors:      Vulkan0 model buffer size =  3161.70 MiB" (or CUDA0, ROCm0, ...).

@@ -1,5 +1,6 @@
-"""Where Praetorium runs from and where it keeps its files. Started with Python, everything is in the project
-folder, as always. As the packaged Praetorium.exe (tools\\build-exe.py):
+"""Where Praetorium runs from and where it keeps its files. Started with Python on Windows, everything is in the
+project folder, as always. On Linux the files are in ~/.local/share/praetorium ($XDG_DATA_HOME), also when it is installed
+(tools/build-deb.py: the program in /usr/lib/praetorium, started by /usr/bin/praetorium). As the packaged Praetorium.exe (tools\\build-exe.py):
 
     CODE  _internal\\          the packed program and its icons
     ROOT  the folder of Praetorium.exe, with tools\\ in it
@@ -15,8 +16,12 @@ import os
 import sys
 import tempfile
 
+from .system import LINUX
+
 FROZEN = bool(getattr(sys, "frozen", False))
 CODE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+LAUNCHER = os.path.join(os.path.dirname(os.path.dirname(CODE)), "bin", "praetorium")  # of the installed one on Linux
+INSTALLED = LINUX and CODE.endswith("/lib/praetorium") and os.path.isfile(LAUNCHER)
 RECORD = "brought-over.json"  # olddata.py's own file in HOME
 OURS = {"hub-settings.json", "profiles.json", "logs", RECORD}  # any of these: it is a data folder
 
@@ -43,6 +48,9 @@ def home_folder(root, local_appdata, can_write=writable):
 if FROZEN:
     ROOT = os.path.dirname(os.path.abspath(sys.executable))
     HOME = DATA = home_folder(ROOT, os.environ.get("LOCALAPPDATA"))
+elif LINUX:
+    ROOT = CODE
+    HOME = DATA = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "praetorium")
 else:
     ROOT = HOME = DATA = CODE
 
@@ -57,6 +65,6 @@ def use(folder):
 def let_go_of_dlls():
     """PyInstaller's starter makes Windows look for DLLs in _internal first, and programs started from here
     would inherit that: llama-server could load our runtime files instead of its own. Undo it."""
-    if FROZEN:
+    if FROZEN and not LINUX:
         import ctypes
         ctypes.windll.kernel32.SetDllDirectoryW(None)

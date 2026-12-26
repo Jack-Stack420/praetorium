@@ -7,6 +7,7 @@ import tempfile
 import uuid
 from dataclasses import asdict, dataclass, field, fields
 
+from .system import LINUX
 from .where import DATA, ROOT  # noqa: F401  (ROOT is taken from here by others)
 
 DEFAULT_PATH = os.path.join(DATA, "profiles.json")
@@ -63,7 +64,7 @@ def llama_command(p):
         cmd.append("--no-mmproj")
     cmd += ["--port", str(p.port)]
     if p.extra_args.strip():
-        cmd += shlex.split(p.extra_args, posix=False)
+        cmd += shlex.split(p.extra_args, posix=LINUX)  # Windows: backslashes are part of paths
     return cmd
 
 

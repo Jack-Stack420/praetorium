@@ -56,7 +56,7 @@ class OverTile(tk.Frame):
         self.title = tk.Label(inside, text=title.upper(), bg=theme.SURFACE_2, fg=theme.INK_2, font=theme.FONT_LABEL,
                               anchor="w")
         self.title.pack(fill="x")
-        self.name = tk.Label(inside, text="", bg=theme.SURFACE_2, fg=theme.INK_2, font=("Segoe UI", 8), anchor="w")
+        self.name = tk.Label(inside, text="", bg=theme.SURFACE_2, fg=theme.INK_2, font=theme.FONT_TINY, anchor="w")
         self.name.pack(fill="x")
         self.big = tk.Label(inside, text="-", bg=theme.SURFACE_2, fg=theme.INK, font=theme.FONT_BIG, anchor="w")
         self.big.pack(fill="x")
@@ -88,12 +88,11 @@ class OverviewTab(SubTab):
     def __init__(self, parent, app, open_tab):
         super().__init__(parent, app)
         self.open_tab = open_tab
+        self.graphics = app.core.machine.graphics
         self.make_bar(0, pady=(0, 8))
         self.area = tk.Frame(self.body, bg=theme.SURFACE)
         self.area.grid(row=1, column=0, sticky="nsew")
         self.body.rowconfigure(1, weight=1)
-        for i in range(theme.layout.across):
-            self.area.columnconfigure(i, weight=1, uniform="over")
         self.tiles = {}  # "cpu" | "ram" | "gpu" | drive number | "net" -> OverTile
         self.shown = None  # the drive numbers built
         self.gpu_latest, self.vram = None, (None, None)
@@ -103,10 +102,12 @@ class OverviewTab(SubTab):
         for child in self.area.winfo_children():
             child.destroy()
         wanted = [("cpu", "Processor", theme.TAB_COLORS["Hardware"], "Processor"), ("ram", "Memory", theme.TAB_COLORS["Hardware"], "Memory"),
-                  ("gpu", "Graphics", theme.TAB_COLORS["GPU"], "Graphics")]
+                  *([("gpu", "Graphics", theme.TAB_COLORS["GPU"], "Graphics")] if self.graphics.live else [])]
         wanted += [(n, f"Disk {n}", theme.TAB_COLORS["Hardware"], "Drives") for n in numbers]
         wanted.append(("net", "Network", theme.TAB_COLORS["Hardware"], "Network"))
-        self.tiles, across = {}, theme.layout.across
+        self.tiles, across = {}, 2 if len(wanted) == 4 else theme.layout.across  # four: no lone one below
+        for i in range(theme.layout.across):
+            self.area.columnconfigure(i, weight=1 if i < across else 0, uniform="over" if i < across else "")
         rows = -(-len(wanted) // across)
         for row in range(6):
             self.area.rowconfigure(row, weight=1 if row < rows else 0, uniform="rows" if row < rows else "")
@@ -133,12 +134,15 @@ class OverviewTab(SubTab):
         t["cpu"].set(hwtext.cpu_name(d), hwtext.over_processor(p), points, window, [("cpu", theme.TAB_COLORS["Hardware"])], 100)
         t["ram"].set(hwtext.RAM_NAME, hwtext.over_memory(p), points, window, [("ram_used", theme.TAB_COLORS["Hardware"])],
                      p.get("ram_total"))
-        gpu = self.app.gpu.data()
-        memory = self.app.monitor.data()
-        used = memory["points"][-1]["gd"] if memory["points"] else None
-        g = gpu["latest"]
-        t["gpu"].set((g or {}).get("name") or hwtext.GPU_NAME, hwtext.over_graphics(g, used, memory["vram_total"]),
-                     gpu["points"], window, [("util", theme.TAB_COLORS["GPU"])], 100)
+        self.note.configure(text=hwtext.note(hwtext.battery(p)))
+        if "gpu" in t:
+            gpu = self.app.gpu.data()
+            memory = self.app.monitor.data()
+            used = memory["points"][-1]["gd"] if memory["points"] else None
+            g = gpu["latest"]
+            t["gpu"].set((g or {}).get("name") or hwtext.GPU_NAME,
+                         hwtext.over_graphics(g, used, memory["vram_total"], self.graphics.short_memory_name),
+                         gpu["points"], window, [("util", theme.TAB_COLORS["GPU"])], 100)
         for number in self.shown:
             letters = p["disks"].get(number, [])
             t[number].set_title(hwtext.disk_title(number, letters))

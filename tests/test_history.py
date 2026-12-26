@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 import tkinter as tk
+import types
 import unittest
 
 PROJECT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -25,9 +26,13 @@ from hub.claude_logs import ClaudeLogs  # noqa: E402
 from hub.codex_logs import CodexLogs  # noqa: E402
 from hub.gpu import CSV_COLUMNS as GPU  # noqa: E402
 from hub.hardware import CSV_COLUMNS as HARDWARE, SENSOR_CSV_COLUMNS as SENSORS  # noqa: E402
+from hub.machine import Machine  # noqa: E402
 from hub.sampler import CSV_COLUMNS as MEMORY  # noqa: E402
+from hub.system import LINUX  # noqa: E402
 from hub.traffic import CSV_COLUMNS as REQUESTS  # noqa: E402
 from hub.views import history as view  # noqa: E402
+
+APP = types.SimpleNamespace(core=types.SimpleNamespace(machine=Machine()))
 
 DAY = dt.date(2026, 3, 10)
 history.agent_readers = lambda: []  # the real agent logs are never read; tests pass their own readers
@@ -567,7 +572,9 @@ class View(Logs):
         self.day_file("sensors", SENSORS, [{"time": f"{DAY} 10:00:00", "disk1_c": 33}])
         summary = history.add_up(DAY, self.dir, profiles_path="")
         self.assertEqual([r[0] for r in view.busy_rows(summary)[4:]], ["Drive 0 busy", "Drive 1 busy"])
-        self.assertEqual(view.temp_rows(summary)[4:6], [("Drive 0", view.NONE), ("Drive 1", "33 °C")])
+        rows = view.temp_rows(summary)
+        self.assertEqual(rows[4:6] if not LINUX else rows,  # Linux leaves out what has no reading
+                         [("Drive 0", view.NONE), ("Drive 1", "33 °C")][LINUX:])
         text = history.describe(summary) + str(view.temp_rows(summary))
         self.assertNotIn("Drive 2", text)
         self.assertNotIn("Drive 3", text)
@@ -586,7 +593,7 @@ class View(Logs):
         self.addCleanup(root.destroy)
         root.withdraw()
         worker = history.Worker(self.dir, profiles_path="", readers=lambda: [], clock=lambda: self.NOW)
-        pane = view.HistoryPane(root, None, worker)
+        pane = view.HistoryPane(root, APP, worker)
         self.assertFalse(worker.busy)
         self.assertEqual(os.listdir(self.dir).count(history.STORE), 0)
         pane.on_show()
@@ -618,7 +625,7 @@ class View(Logs):
             root.tk.call("tk", "scaling", 96 / 72 * percent / 100)
             view.theme.apply(root)
             worker = history.Worker(self.dir, profiles_path="", readers=lambda: [], clock=lambda: self.NOW)
-            pane = view.HistoryPane(root, None, worker)
+            pane = view.HistoryPane(root, APP, worker)
             pane.pack(fill="both", expand=True)
             root.update()
             width, places = pane.when.winfo_width(), set()
@@ -693,7 +700,7 @@ class Range(Logs):
         self.addCleanup(root.destroy)
         root.geometry("980x600+-3000+0")
         worker = history.Worker(self.dir, profiles_path="", readers=lambda: [], clock=lambda: self.NOW)
-        pane = view.HistoryPane(root, None, worker)
+        pane = view.HistoryPane(root, APP, worker)
         pane.pack(fill="both", expand=True)
         pane.on_show()
         until = time.time() + 30
@@ -726,7 +733,7 @@ class Midnight(Logs):
         root.withdraw()
         worker = history.Worker(self.dir, profiles_path="", readers=lambda: [], clock=lambda: self.now)
         worker.ask = self.asked.append
-        return view.HistoryPane(root, None, worker)
+        return view.HistoryPane(root, APP, worker)
 
     def at(self, pane, time_):
         self.now = dt.datetime.fromisoformat(time_).timestamp()

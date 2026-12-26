@@ -19,7 +19,7 @@ HUB_CHROME = "Chrome (Praetorium chat)"
 HUB_OLLAMA = "ollama run (Praetorium chat)"
 SLACK = 0.6  # seconds: the poll interval plus how late a log line can be noticed
 KEEP = 900  # closed connections are forgotten after this
-BROWSERS = ("chrome.exe", "msedge.exe")
+BROWSERS = ("chrome.exe", "msedge.exe", *chat.LINUX_BROWSERS)
 
 
 def program(pid):
@@ -37,7 +37,7 @@ def program(pid):
             family = [process] + [p for p in process.parents() if p.name().lower() == low]
             if {p.pid for p in family} & {p.pid for p in chat.chat_browsers()}:
                 return HUB_CHROME
-        elif low == "ollama.exe" and "run" in process.cmdline()[1:2]:
+        elif low in ("ollama.exe", "ollama") and "run" in process.cmdline()[1:2]:
             parent = process.parent()
             if parent and chat.is_chat_shell(parent.name(), parent.cmdline()):
                 return HUB_OLLAMA

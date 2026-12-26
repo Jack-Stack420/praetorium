@@ -26,7 +26,7 @@ class MessageDialog(tk.Toplevel):
         body = ttk.Frame(self, padding=(18, 16, 18, 14))
         body.pack(fill="both", expand=True)
         glyph, color = ICONS[icon]
-        tk.Label(body, text=glyph, fg=getattr(theme, color), bg=theme.PAGE, font=("Segoe UI Symbol", 20)).grid(
+        tk.Label(body, text=glyph, fg=getattr(theme, color), bg=theme.PAGE, font=(theme.SYMBOLS, 20)).grid(
             row=0, column=0, sticky="n", padx=(0, 14))
         if len(text) > LONG_CHARS or text.count("\n") >= LONG_LINES:
             frame = ttk.Frame(body)

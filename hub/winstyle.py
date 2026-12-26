@@ -1,9 +1,10 @@
-"""Windows-only window styling that Tk can't do itself."""
+"""Window styling that Tk can't do itself (Windows), and where a window has room."""
 import ctypes
 import sys
 from ctypes import wintypes
 
 from . import theme
+from .system import LINUX
 
 DWMWA_USE_IMMERSIVE_DARK_MODE = 20
 DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DWMWA_COLOR_DEFAULT = 35, 36, 0xFFFFFFFF  # Windows 11
@@ -46,6 +47,10 @@ def _colorref(color):
 def work_areas(window=None):
     """(left, top, right, bottom) of every screen without its taskbar, in this process's pixels (so already smaller with
     Windows' scaling, as the Tk window is stretched). The first is the one `window` is on, else the main screen."""
+    if LINUX:
+        from . import xscreens
+        return xscreens.work_areas(window and (window.winfo_rootx() + window.winfo_width() // 2,
+                                               window.winfo_rooty() + window.winfo_height() // 2))
     if sys.platform != "win32":
         return []
     user32, found = ctypes.windll.user32, []
@@ -76,8 +81,36 @@ def work_areas(window=None):
     return [area for _, _, area in found]
 
 
+def text_scale():
+    """How much bigger than at 96 dpi text is drawn. 1 on Windows, which stretches the window itself."""
+    if LINUX:
+        from . import xscreens
+        return xscreens.scale()
+    return 1.0
+
+
+def fit_text(root):
+    """Text in the size the desktop asks for. Windows stretches the window itself; Tk on Linux only knows a point's 96 dpi."""
+    if LINUX:
+        root.tk.call("tk", "scaling", 96 / 72 * text_scale())
+
+
+def maximised(window, on=None):
+    """Is the window maximised? With `on` True or False it is made so, or not."""
+    if on is not None:
+        if LINUX:
+            window.attributes("-zoomed", on)
+        else:
+            window.state("zoomed" if on else "normal")
+        return on
+    return bool(window.attributes("-zoomed")) if LINUX else window.state() == "zoomed"
+
+
 def frame():
     """(width, height) a window's visible border and title bar add. Not the grip around it that Windows leaves invisible."""
+    if LINUX:
+        from . import xscreens
+        return xscreens.frame()
     if sys.platform != "win32":
         return 0, 0
     metric = ctypes.windll.user32.GetSystemMetrics

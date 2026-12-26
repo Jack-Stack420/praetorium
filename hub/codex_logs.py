@@ -14,8 +14,8 @@ import os
 import re
 
 import psutil
-from compression import zstd
 
+from . import zst
 from .agentlog import SESSION_ID, AgentLog, ident, number, timestamp
 
 HOME = os.path.join(os.path.expanduser("~"), ".codex")
@@ -29,7 +29,7 @@ KINDS = (b'"event_msg"', b'"session_meta"', b'"turn_context"')
 
 
 def is_codex(name, exe):
-    return (name or "").lower() == "codex.exe" or bool(APP_EXE.search(exe or ""))
+    return (name or "").lower() in ("codex.exe", "codex") or bool(APP_EXE.search(exe or ""))
 
 
 def codex_running():
@@ -58,8 +58,7 @@ class CodexLogs(AgentLog):
         if not path.endswith(".zst"):
             yield from super().read_file(path, pos)
             return
-        with zstd.open(path, "rb") as f:  # offsets are in the uncompressed data
-            f.seek(pos)
+        with zst.open_at(path, pos) as f:  # offsets are in the uncompressed data
             for line in f:
                 if not line.endswith(b"\n"):
                     return

@@ -9,6 +9,7 @@ from tkinter import ttk
 
 from .. import history, theme
 from ..pane import Pane
+from ..system import LINUX
 from .widgets import button, card, fill, tree
 
 NONE = "not recorded"
@@ -93,21 +94,28 @@ def _stat(stat, unit, scale=1.0):
     return tuple(f"{stat[k] / scale:.1f} {unit}" for k in ("avg", "max"))
 
 
-def busy_rows(summary):
+def shows_gpu(summary, live):
+    """Whether the graphics chip has a place here: this computer's can be read, or that day's could."""
+    hw = summary["hardware"]
+    return bool(live or hw["gpu_pct"] or hw["temps"].get("gpu_c") is not None or (hw["vram_used_mb"] or {}).get("max"))
+
+
+def busy_rows(summary, live=True, memory="VRAM"):
     hw = summary["hardware"]
     total = f" (of {hw['ram_total_mb'] / 1024:.1f} GB)" if hw["ram_total_mb"] else ""
     rows = [("CPU busy", *_stat(hw["cpu_pct"], "%")),
-            ("RAM used" + total, *_stat(hw["ram_used_mb"], "GB", 1024)),
-            ("GPU busy", *_stat(hw["gpu_pct"], "%")),
-            ("VRAM used", *_stat(hw["vram_used_mb"], "GB", 1024))]
+            ("RAM used" + total, *_stat(hw["ram_used_mb"], "GB", 1024))]
+    if shows_gpu(summary, live):
+        rows += [("GPU busy", *_stat(hw["gpu_pct"], "%")), (f"{memory} used", *_stat(hw["vram_used_mb"], "GB", 1024))]
     drives = history.drives(hw)
     rows += [(f"Drive {i} busy", *_stat(hw["disk_busy_pct"].get(i), "%")) for i in drives]
     return rows if drives else rows + [("Drives busy", NONE, NONE)]
 
 
-def temp_rows(summary):
+def temp_rows(summary, live=True):
     return [(label, NONE if value is None else f"{value:g} °C")
-            for label, value in history.temperatures(summary["hardware"])]
+            for label, value in history.temperatures(summary["hardware"])
+            if (label != "GPU" or shows_gpu(summary, live)) and not (LINUX and value is None)]
 
 
 def hardware_title(summary):
@@ -127,10 +135,10 @@ def program_rows(summary):
     return [(name, str(count)) for name, count in ((summary["traffic"] or {}).get("programs") or {}).items()]
 
 
-def part_columns(summary):
+def part_columns(summary, live=True):
     """The columns of PARTS to show: only drives with readings; one "not recorded" column if none."""
     drives = history.drives(summary["hardware"]) or ["0"]
-    return ["what", "cpu", "ram", "gpu", "vram"] + [f"d{i}" for i in drives] + ["board"]
+    return ["what", "cpu", "ram"] + (["gpu", "vram"] if shows_gpu(summary, live) else []) + [f"d{i}" for i in drives] + ["board"]
 
 
 def part_rows(summary):
@@ -153,9 +161,9 @@ def part_rows(summary):
             ("Hottest", *hot)]
 
 
-def parts_down(summary):
+def parts_down(summary, live=True):
     """part_rows() of the parts part_columns() names, turned on its side."""
-    ids, wanted, found = [c[0] for c in PARTS], part_columns(summary)[1:], part_rows(summary)
+    ids, wanted, found = [c[0] for c in PARTS], part_columns(summary, live)[1:], part_rows(summary)
     return [(heading, *(row[ids.index(cid)] for row in found)) for cid, heading, *_ in PARTS if cid in wanted]
 
 
@@ -187,6 +195,7 @@ class HistoryPane(Pane):
     def __init__(self, parent, app, worker=None):
         super().__init__(parent, app)
         self.worker = worker or history.Worker()
+        self.graphics = app.core.machine.graphics
         self.days = {}  # date text -> summary
         self.day = None  # the date shown; None: today, whichever that is
         self.span = 1  # days shown: one of SPANS
@@ -389,7 +398,7 @@ class HistoryPane(Pane):
         fill(table, [(r, ()) for r in found])
 
     def _draw_range(self):
-        dates = history.last_days(self.today(), self.span)
+        dates, live = history.last_days(self.today(), self.span), self.graphics.live
         have = [self.days[d.isoformat()] for d in reversed(dates) if d.isoformat() in self.days]
         total = history.combine(have) if have else None
         self.when.configure(text=range_name(dates))
@@ -403,12 +412,16 @@ class HistoryPane(Pane):
         self.total_traffic.configure(text="Traffic" + (f" · {traffic_line(total)}" if total else ""))
         self.total_hardware_label.configure(text=open_title(total, self.span) if total else "Hardware")
         if theme.layout.stack:
-            self._fill(self.parts, parts_down(total) if total else [])
+            self._fill(self.parts, parts_down(total, live) if total else [])
         else:
-            self.parts.configure(displaycolumns=part_columns(total) if total else "#all")
+            self.parts.configure(displaycolumns=part_columns(total, live) if total else "#all")
             self.parts.fit()
             self._fill(self.parts, part_rows(total) if total else [])
         waiting = ADDING if self.adding else NONE
+        if not live:
+            keep = any(s["hardware"]["temps"].get("gpu_c") is not None for s in have)
+            self.day_table.configure(displaycolumns=[c[0] for c in DAYS if keep or c[1] != "Hottest GPU"])
+            self.day_table.fit()
         fill(self.day_table, [(history.day_line(d, self.days.get(d.isoformat()), waiting), ()) for d in dates],
              keys=[d.isoformat() for d in dates])
         missing = len(dates) - len(have)
@@ -423,7 +436,15 @@ class HistoryPane(Pane):
         self.note.configure(text=agent_note(summary) if summary else "")
         self.hardware_label.configure(text=hardware_title(summary))
         self.traffic.configure(text=traffic_line(summary) if summary else "")
-        for table, rows in ((self.models, model_rows), (self.agents, agent_rows), (self.busy, busy_rows),
-                            (self.hot, temp_rows), (self.programs, program_rows)):
+        live = self.graphics.live
+
+        def busy(s):
+            return busy_rows(s, live, "GPU memory" if self.graphics.builtin else "VRAM")
+
+        def hot(s):
+            return temp_rows(s, live)
+
+        for table, rows in ((self.models, model_rows), (self.agents, agent_rows), (self.busy, busy), (self.hot, hot),
+                            (self.programs, program_rows)):
             self._fill(table, rows(summary) if summary else [], bool(summary) and table is self.programs)
         self._say(added_up(summary) if summary else EMPTY_DAY)

@@ -13,6 +13,8 @@ from ctypes import wintypes
 import psutil
 import win32pdh
 
+from .parts import VIRTUAL, kinds_from_cores
+
 PDH_DOUBLE_NOCAP = win32pdh.PDH_FMT_DOUBLE | 0x8000  # "% Processor Performance" goes above 100
 CPU_PERF = r"\Processor Information(_Total)\% Processor Performance"
 CPU_BASE = r"\Processor Information(_Total)\Processor Frequency"  # the base clock, in MHz
@@ -34,8 +36,6 @@ DISKS = {
 DISK_NAME = re.compile(r"^(\d+)((?: [A-Z]:)*)$")  # "0 C:", "1 D: E:"; "_Total" is skipped
 MEMORY_TYPES = {20: "DDR", 21: "DDR2", 24: "DDR3", 26: "DDR4", 34: "DDR5", 35: "LPDDR5"}
 MEDIA_TYPES = {3: "HDD", 4: "SSD"}
-VIRTUAL = ("vethernet", "vmware", "virtualbox", "loopback", "local area connection*", "bluetooth", "vpn",
-           "tailscale", "wireguard", "openvpn", "hyper-v")
 
 
 class _PerformanceInfo(ctypes.Structure):
@@ -117,33 +117,6 @@ def thread_kinds():
     return kinds_from_cores(cores)
 
 
-def kinds_from_cores(cores):
-    """cores: (efficiency class, [logical processors]). The higher class is the performance cores."""
-    top = max((c for c, _ in cores), default=0)
-    hybrid = len({c for c, _ in cores}) > 1
-    found, counts = {}, {}
-    for efficiency, threads in sorted(cores, key=lambda c: c[1][:1]):
-        kind = ("P" if efficiency == top else "E") if hybrid else ""
-        number = counts.get(kind, 0)
-        counts[kind] = number + 1
-        for thread in threads:
-            found[thread] = (kind, number)
-    return [found.get(i, ("", 0)) for i in range(len(found))]
-
-
-def pick_adapter(stats, physical):
-    """The adapter to show: stats {name: (up, speed)}, physical {connection name: description} from
-    WMI (empty until it has answered). A connected wired one first."""
-    def real(name):
-        if physical:
-            return name in physical
-        return not any(word in name.lower() for word in VIRTUAL)
-
-    names = [n for n in stats if real(n)]
-    names.sort(key=lambda n: (not stats[n][0], "ethernet" not in n.lower(), n))
-    return names[0] if names else None
-
-
 class WindowsSource:
     def __init__(self):
         self.query = None
@@ -219,6 +192,11 @@ class WindowsSource:
     def net_counters(self):
         """{adapter: (bytes received, bytes sent)} since Windows started."""
         return {n: (c.bytes_recv, c.bytes_sent) for n, c in psutil.net_io_counters(pernic=True).items()}
+
+    def battery(self):
+        """(percent, True if plugged in, seconds left or None), or None without one."""
+        b = psutil.sensors_battery()
+        return b and (b.percent, b.power_plugged, b.secsleft if b.secsleft and b.secsleft > 0 else None)
 
     # ---- now and then
     processes = staticmethod(process_list)

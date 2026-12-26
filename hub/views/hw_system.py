@@ -2,6 +2,7 @@
 import tkinter as tk
 
 from .. import cards, hwtext, readout, theme
+from ..system import LINUX
 from .chart import Chart, fmt
 from .hw_base import MHZ_STEPS, ProgramTable, SubTab, degree_chart, percent_chart, set_tiles, tile_specs
 from .widgets import tiles_row, wraps
@@ -44,8 +45,8 @@ class ThreadBars(tk.Canvas):
             color = theme.TEAL if kind == "E" else theme.TAB_COLORS["Hardware"]
             self.create_rectangle(x0, bottom - (bottom - top) * min(100, value) / 100, x1, bottom, fill=color,
                                   outline="")
-            self.create_text((x0 + x1) / 2, top - self.text_h // 2, text=f"{value:.0f}", fill=theme.INK, font=("Segoe UI", 8))
-            self.create_text((x0 + x1) / 2, height - self.text_h // 2, text=f"{kind}{i}", fill=color, font=("Segoe UI", 8, "bold"))
+            self.create_text((x0 + x1) / 2, top - self.text_h // 2, text=f"{value:.0f}", fill=theme.INK, font=theme.FONT_TINY)
+            self.create_text((x0 + x1) / 2, height - self.text_h // 2, text=f"{kind}{i}", fill=color, font=theme.FONT_TINY_BOLD)
 
 
 class ProcessorTab(SubTab):
@@ -56,7 +57,8 @@ class ProcessorTab(SubTab):
         body = self.body
         frame, self.tiles = tiles_row(body, tile_specs(
             ("cpu", theme.TAB_COLORS["Hardware"], True), ("mhz", theme.TAB_COLORS["Hardware"], False), ("processes", theme.TEAL, False), ("threads", theme.TEAL, False),
-            ("handles", theme.TEAL, False), ("uptime", theme.AMBER, False), ("cputemp", theme.PINK, True), ("watts", theme.PINK, False)))
+            ("handles", theme.TEAL, False), ("uptime", theme.AMBER, False), ("cputemp", theme.PINK, True),
+            *([] if LINUX else [("watts", theme.PINK, False)])))  # there only an administrator may read it
         frame.grid(row=0, column=0, sticky="ew")
         self.cores_line = tk.Label(body, text="Use per thread (%)", bg=theme.SURFACE, fg=theme.INK_2,
                                    font=theme.FONT_SMALL, anchor="w")
@@ -138,7 +140,8 @@ class MemoryTab(SubTab):
         body = self.body
         frame, self.tiles = tiles_row(body, tile_specs(
             ("used", theme.TAB_COLORS["Hardware"], True), ("avail", theme.TEAL, True), ("cached", theme.AMBER, True), ("commit", theme.PINK, True),
-            ("pagefile", theme.PINK, True), ("pinned", theme.TAB_COLORS["Models"], True), ("ramtemp", theme.PINK, True)))
+            ("pagefile", theme.PINK, True), *([("pinned", theme.TAB_COLORS["Models"], True)] if app.core.machine.graphics.live else []),
+            ("ramtemp", theme.PINK, True)))
         frame.grid(row=0, column=0, sticky="ew")
         self.kit = tk.Label(body, text="", bg=theme.SURFACE, fg=theme.INK, font=theme.FONT_SMALL, anchor="w",
                             justify="left")

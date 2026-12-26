@@ -10,13 +10,14 @@ import glob
 import os
 import queue
 import re
+import shlex
 import subprocess
 import threading
 import time
 
 import psutil
 
-from . import chat, cleanup, detect, library, minitext, ollama, settings, usage
+from . import chat, cleanup, detect, library, machine as machines, minitext, ollama, settings, usage
 from .agents import AgentMonitor
 from .derived import DerivedJobs
 from .gpu import GpuMonitor
@@ -25,6 +26,7 @@ from .profiles import ProfileStore, llama_command
 from .runner import IDLE, READY, STARTING, STOPPING, Runner, log_prefix
 from .sampler import LOG_DIR, Monitor
 from .sensors import SensorSwitch
+from .system import LINUX, say
 from .traffic import TrafficMonitor
 from .tuning import OVERFLOW_MB
 from .usage import UsagePoller
@@ -35,7 +37,8 @@ QUIT_TITLE = "Model still running"
 RUNNING_TITLE = "Profile is running"
 RUNNING_TEXT = "Stop this profile before deleting it."
 HINT_TITLE = "Praetorium is still running"
-HINT_TEXT = "It is in the notification area. Right-click its icon to quit."
+HINT_TEXT = say("It is in the notification area. Right-click its icon to quit.",
+                "Its icon is in the bar at the top. Click it for the menu, also to quit.")
 MINI_HOTKEY_TITLE = "Mini panel hotkey"
 TEMPS_EVERY = 2.0  # seconds between updates of the tray's temperature icons
 # where a click on an alert's notification leads: (tab, Hardware sub-tab or None)
@@ -46,6 +49,22 @@ PLACES = {"gpu": ("Hardware", "Graphics"), "heat": ("Hardware", None), "agents":
 def delete_question(p):
     return (f"Delete the settings, notes and tuning results of \"{p.name}\"?\nThe model itself stays on this PC, so it "
             "stays in the list, with default settings.\nThis can't be undone.")
+
+
+def make_sensors():
+    """Windows needs a reader that runs as administrator, with a switch; Linux shows the temperatures to everyone."""
+    if LINUX:
+        from .hwmon import Sensors
+        return Sensors()
+    return SensorSwitch()
+
+
+def ollama_journal():
+    """Linux: Ollama's service logs to the system journal, besides the file `ollama serve` may write."""
+    if LINUX:
+        from . import journal
+        return {"journal": journal.Follower()}
+    return {}
 
 
 class HubUI:
@@ -91,8 +110,10 @@ class HubCore:
     """
 
     def __init__(self, ui, store=None, runner=None, monitor=None, tray=None, gpu=None, traffic=None,
-                 agents=None, settings_path=settings.PATH, hardware=None):
+                 agents=None, settings_path=settings.PATH, hardware=None, machine=None):
         self.ui = ui
+        self.machine = machine or machines.detect()  # what every layout is built for
+        graphics = self.machine.graphics
         self.lock = threading.RLock()
         self._chat_lock = threading.Lock()  # one chat window is opened at a time
         self.settings_path = settings_path
@@ -108,22 +129,24 @@ class HubCore:
         self._look_due = 0.0
         self.derived = DerivedJobs()
         self.runner = runner or Runner()
-        self.monitor = monitor or Monitor()
+        self.monitor = monitor or Monitor(graphics=graphics)
         if hasattr(self.runner, "peaks"):
+            self.runner.peaks.own_memory = graphics.live and not graphics.builtin
             self.monitor.listeners.append(self.runner.peaks.add)
         self.usage = UsagePoller(getattr(self.runner, "usage_target", lambda: None))
         self.monitor.context_source = self.usage.context_tokens
         self.usage.start()
         self.monitor.start()  # samples the whole time the Hub is open
-        self.gpu = gpu or GpuMonitor(settings=self.settings)
-        self.gpu.start()
-        self.traffic = traffic or TrafficMonitor(self._llama_run, self._ollama_label)
+        self.gpu = gpu or GpuMonitor(settings=self.settings, **({"reader": graphics.reader} if graphics.reader else {}))
+        if graphics.live:
+            self.gpu.start()
+        self.traffic = traffic or TrafficMonitor(self._llama_run, self._ollama_label, **ollama_journal())
         self.traffic.start()
         if hasattr(self.traffic, "tally"):
             self.runner.ollama_tally = self.traffic.tally
         self.agents = agents or AgentMonitor(settings=self.settings)
         self.agents.start()
-        self.hardware = hardware or HardwareMonitor(sensors=SensorSwitch())
+        self.hardware = hardware or HardwareMonitor(sensors=make_sensors(), machine=self.machine)
         if hasattr(self.hardware, "apply_settings"):
             self.hardware.apply_settings(self.settings)
         self.sensors = getattr(self.hardware, "sensors", None)  # the Hardware tab's switch
@@ -309,7 +332,7 @@ class HubCore:
                 "Ollama: lower num_gpu) or use a smaller context.",
                 f"{ev[1]} has spilled {ev[2] / 1024:.1f} GB into shared GPU memory and will be slow.",
                 PLACES["runner"])
-        elif kind == "cpu":
+        elif kind == "cpu" and self.machine.graphics.live:  # else it is always there
             text = (f"{ev[1]} is {ev[2]:.0f}% on the CPU (Ollama couldn't fit it all in VRAM), so it will be "
                     "slower. Lower num_ctx to fit it fully on the GPU.")
             self.warn("Partly on the CPU", text, text, PLACES["runner"])
@@ -350,6 +373,8 @@ class HubCore:
         """The profile's command, to paste into a terminal."""
         if p.kind == "ollama":
             return f"ollama run {ollama.run_model(p)} --keepalive={chat.keepalive_arg(p.keep_alive)}"
+        if LINUX:
+            return shlex.join(llama_command(p))
         return " ".join(a if " " not in a or a.startswith(('"', "'")) else subprocess.list2cmdline([a])
                         for a in llama_command(p))
 
@@ -591,9 +616,10 @@ class HubCore:
             return f"{name} {value:.0f} °C" if value is not None else f"{name} temperature: {why}"
 
         cpu_why = "no reading yet" if on else "turn Sensors on (Hardware tab)"
-        return {"cpu": (cpu, cpu is not None and 0 < s["cpu_alert_temp_c"] <= cpu, tip("Processor", cpu, cpu_why)),
-                "gpu": (gpu, gpu is not None and 0 < s["gpu_alert_temp_c"] <= gpu,
-                        tip("Graphics card", gpu, "not read"))}
+        found = {"cpu": (cpu, cpu is not None and 0 < s["cpu_alert_temp_c"] <= cpu, tip("Processor", cpu, cpu_why)),
+                 "gpu": (gpu, gpu is not None and 0 < s["gpu_alert_temp_c"] <= gpu,
+                         tip("Graphics" if self.machine.graphics.builtin else "Graphics card", gpu, "not read"))}
+        return found if self.machine.graphics.live else {"cpu": found["cpu"]}
 
     # ---- the mini panel
     def start_mini(self, panel=None):

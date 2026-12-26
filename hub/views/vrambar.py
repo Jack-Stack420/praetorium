@@ -4,7 +4,7 @@ from tkinter import font as tkfont
 
 from .. import theme
 
-FONT = ("Segoe UI", 8)
+FONT = theme.FONT_TINY
 BAR_H, GAP, ROW_H, SWATCH = 14, 2, 15, 8
 
 

@@ -31,6 +31,8 @@ class GpuPane(ChartControls, Pane):
         self.snapshot = None
         self.latest = None
         self.csv = ""
+        self.graphics = graphics = app.core.machine.graphics
+        absent = self.absent = graphics.absent  # what this chip never tells has no place here
         body = self.body
         body.columnconfigure(0, weight=1)
         body.rowconfigure(4, weight=1)
@@ -38,10 +40,10 @@ class GpuPane(ChartControls, Pane):
         self.banner = Banner(body)
         self.banner.grid(row=0, column=0, sticky="ew")
 
-        frame, self.tiles = tiles_row(body, [
+        frame, self.tiles = tiles_row(body, [t for t in [
             ("temp", "Temperature", theme.TAB_COLORS["GPU"], True), ("power", "Power", theme.TAB_COLORS["GPU"], True),
             ("gfx", "Core clock", theme.AMBER, False), ("mem", "Memory clock", theme.AMBER, False),
-            ("fan", "Fan", theme.INK_2, True), ("util", "Utilisation", theme.PINK, True)])
+            ("fan", "Fan", theme.INK_2, True), ("util", "Utilisation", theme.PINK, True)] if t[0] not in absent])
         frame.grid(row=1, column=0, sticky="ew", pady=(8, 0))
 
         line = tk.Frame(body, bg=theme.SURFACE)
@@ -51,11 +53,13 @@ class GpuPane(ChartControls, Pane):
         self.reason = tk.Label(self.throttle, text="", bg=theme.SURFACE, fg=theme.INK, font=theme.FONT_SMALL)
         self.reason.pack(side="left")
         tk.Label(self.throttle, text="ⓘ", bg=theme.SURFACE, fg=theme.TAB_COLORS["GPU"], font=theme.FONT).pack(side="left", padx=6)
+        if "reasons" in absent:
+            self.throttle.grid_remove()
         self.details = {}  # key -> label; a line the card gives nothing for is hidden
         for row, key in enumerate(("fans", "clocks", "power", "card"), 1):
             label = self.details[key] = tk.Label(line, text="", bg=theme.SURFACE, fg=theme.INK_2,
                                                  font=theme.FONT_SMALL, anchor="w")
-            app.tips.add(label, lambda e, k=key: cards.gpu_detail(k))
+            app.tips.add(label, lambda e, k=key: cards.gpu_detail(k, graphics.maker or "NVIDIA", graphics.builtin))
             label.grid(row=row, column=0, sticky="w")
             label.grid_remove()
 
@@ -65,11 +69,11 @@ class GpuPane(ChartControls, Pane):
         charts.grid(row=4, column=0, sticky="nsew")
         self.charts = [
             _chart(charts, "Temperature", [("temp", "Core", theme.TAB_COLORS["GPU"], True)], " °C"),
-            _chart(charts, "Power", [("power", "Board power", theme.AMBER, True)], " W"),
+            _chart(charts, "Power", [("power", "Whole processor" if graphics.builtin else "Board power", theme.AMBER, True)], " W"),
             # the axis is narrow: "7000 MHz" would not fit, so the unit is in the title
-            _chart(charts, "Clocks (MHz)", [("gfx", "Core", theme.AMBER, False), ("mem", "Memory", theme.SAND, False)],
+            _chart(charts, "Clocks (MHz)", [("gfx", "Core", theme.AMBER, False), *([] if "mem" in absent else [("mem", "Memory", theme.SAND, False)])],
                    " MHz", axis_unit=""),
-            _chart(charts, "Load", [("util", "Utilisation", theme.PINK, True), ("fan", "Fan", theme.INK_2, False)], "%"),
+            _chart(charts, "Load", [("util", "Utilisation", theme.PINK, True), *([] if "fan" in absent else [("fan", "Fan", theme.INK_2, False)])], "%"),
         ]
         for i, chart in enumerate(self.charts):
             chart.grid(row=i // 2, column=i % 2, sticky="nsew", padx=(0 if i % 2 == 0 else 10, 0),
@@ -81,12 +85,12 @@ class GpuPane(ChartControls, Pane):
         self.foot = ttk.Label(body, text="", style="CardMuted.TLabel")
         self.foot.grid(row=5, column=0, sticky="w", pady=(4, 0))
         for key, tile in self.tiles.items():
-            app.tips.add(tile, lambda e, k=key: cards.gpu_tile(k, self.latest, app.gpu.alert))
+            app.tips.add(tile, lambda e, k=key: cards.gpu_tile(k, self.latest, app.gpu.alert, graphics.builtin))
         app.tips.add(self.throttle, lambda e: cards.slowdown((self.latest or {}).get("reasons")))
         self.after(500, self._tick)
 
     def readings_text(self):
-        return readings_line(self.latest) if self.latest else ""
+        return readings_line(self.latest, self.absent) if self.latest else ""
 
     def open_csv(self):
         self.app.open_file(self.app.core.csv_path("gpu", self.csv))
@@ -94,7 +98,7 @@ class GpuPane(ChartControls, Pane):
     # ---- drawing
     def refresh(self):
         d = self.app.gpu.data()
-        level, head, detail = gpu_status(d, self.app.gpu.alert)
+        level, head, detail = gpu_status(d, self.app.gpu.alert, self.absent)
         self.banner.set(getattr(theme, LEVELS[level]), head, detail)
         self._tiles(d["latest"] or {})
         p = self.latest = d["latest"]
@@ -115,8 +119,9 @@ class GpuPane(ChartControls, Pane):
             self._draw_charts()
 
     def _tiles(self, p):
-        for key, tile in gpu_tiles(p).items():
-            self.tiles[key].set(tile["num"], tile["sub"], tile["fraction"], unit=tile["unit"])
+        made = gpu_tiles(p, self.graphics.builtin)
+        for key, tile in self.tiles.items():
+            tile.set(made[key]["num"], made[key]["sub"], made[key]["fraction"], unit=made[key]["unit"])
 
     def _draw_charts(self):
         d = self.snapshot

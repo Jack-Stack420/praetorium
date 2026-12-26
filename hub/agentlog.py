@@ -12,7 +12,7 @@ import datetime as dt
 import os
 import re
 
-from compression import zstd
+from . import zst
 
 SCAN_DAYS = 7  # files not changed for this long are not read; older entries are ignored
 IDENT = re.compile(r"[A-Za-z0-9_.:\[\]<>-]{1,60}")
@@ -154,7 +154,7 @@ class AgentLog:
                         if stop():
                             break
                     self._offsets[key] = (pos, info.st_size)
-                except (EOFError, zstd.ZstdError):  # half compressed: go on from here next time
+                except (EOFError, zst.ZstdError):  # half compressed: go on from here next time
                     self._offsets[key] = (pos, -1)
             except OSError:
                 continue  # e.g. removed or locked just now: next time

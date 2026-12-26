@@ -14,6 +14,9 @@ in its `licenses` folder.
 | pywin32 | Windows calls: performance counters, WMI, tray, shortcuts | PSF-2.0 | `pywin32.txt` |
 | PyInstaller's starter program and start-up code | `Praetorium.exe` itself | GPL-2.0 with an exception that allows shipping it with any program; Apache-2.0 for the start-up code | `pyinstaller.txt`, `pyinstaller-hooks-contrib.txt` |
 
+The Linux download (`.deb`) has nothing from others in it: Python, Tkinter, psutil, python-zstandard and PyGObject are Ubuntu's own
+packages, which Ubuntu installs with it, under their own licences.
+
 Everything below is not shipped: you install it yourself, from its makers and under their own licences, if you want the part of
 Praetorium that uses it.
 

@@ -21,6 +21,8 @@ class MonitorPane(ChartControls, Pane):
         super().__init__(parent, app)
         self.snapshot = None
         self.excess = 0
+        graphics = self.graphics = app.core.machine.graphics
+        hidden = () if graphics.live and graphics.tells_shared else ("shared",) if graphics.live else ("vram", "shared")
         body = self.body
         body.columnconfigure(0, weight=1)
         body.rowconfigure(4, weight=3, minsize=140)  # charts get most of the spare height
@@ -29,17 +31,17 @@ class MonitorPane(ChartControls, Pane):
         self.banner = Banner(body)
         self.banner.grid(row=0, column=0, sticky="ew")
 
-        frame, self.tiles = tiles_row(body, [("vram", "GPU VRAM", theme.VIOLET, True), ("shared", "Shared GPU", theme.PINK, True),
+        frame, self.tiles = tiles_row(body, [t for t in [("vram", graphics.memory_name, theme.VIOLET, True), ("shared", "Shared GPU", theme.PINK, True),
                                              ("ram", "System RAM", theme.SKY, True),
-                                             ("model", "Model runners", theme.LILAC, False)])
+                                             ("model", "Model runners", theme.LILAC, False)] if t[0] not in hidden])
         if not theme.layout.gauges:  # there these numbers stand over every tab
             frame.grid(row=1, column=0, sticky="ew", pady=(8, 0))
-        self.t_vram, self.t_shared, self.t_ram, self.t_model = self.tiles.values()  # keys as in readout
 
         usage = tk.Frame(body, bg=theme.SURFACE)
         usage.grid(row=2, column=0, sticky="ew", pady=(8, 0))
         self.vram_bar = VramBar(usage)
-        self.vram_bar.pack(fill="x")
+        if graphics.live:
+            self.vram_bar.pack(fill="x")
         self.context = tk.Label(usage, text="", bg=theme.SURFACE, fg=theme.INK, font=theme.FONT_SMALL,
                                 anchor="w")  # packed only while a model is loaded
 
@@ -48,20 +50,21 @@ class MonitorPane(ChartControls, Pane):
         charts = tk.Frame(body, bg=theme.SURFACE)
         charts.grid(row=4, column=0, sticky="nsew")
         charts.rowconfigure(0, weight=1)
-        self.c_gpu = Chart(charts, "GPU memory", [("gd", "VRAM (all apps)", theme.VIOLET, True),
+        self.c_gpu = Chart(charts, "GPU memory", [("gd", "Set aside (all apps)" if graphics.builtin else "VRAM (all apps)", theme.VIOLET, True),
                                                   ("mv", "Model runners", theme.LILAC, False),
-                                                  ("gs", "Shared GPU", theme.PINK, False)])
+                                                  *([] if "shared" in hidden else [("gs", "Shared GPU", theme.PINK, False)])])
         self.c_ram = Chart(charts, "System RAM", [("ru", "RAM (all apps)", theme.SKY, True),
                                                   ("mr", "Model runners", theme.LILAC, False)])
-        for i, chart in enumerate((self.c_gpu, self.c_ram)):
+        for i, chart in enumerate((self.c_gpu, self.c_ram) if graphics.live else (self.c_ram,)):
             chart.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 10, 0))
             charts.columnconfigure(i, weight=1, uniform="charts")
 
         tabs = ttk.Notebook(body, style="Hub.TNotebook", height=80)
         tabs.grid(row=5, column=0, sticky="nsew", pady=(8, 0))
         frame, self.procs = tree(tabs, [("name", "Process", 150, "w", True), ("pid", "PID", 60, "e", False),
-                                        ("vram", "VRAM", 75, "e", False), ("shared", "Shared", 75, "e", False),
+                                        ("vram", "GPU mem" if graphics.builtin else "VRAM", 75, "e", False), ("shared", "Shared", 75, "e", False),
                                         ("ram", "RAM", 75, "e", False)])
+        self.procs.configure(displaycolumns=[c for c in ("name", "pid", "vram", "shared", "ram") if c not in hidden])
         tabs.add(frame, text="Processes")
         frame, self.events = tree(tabs, [("time", "Time", 70, "w", False), ("icon", "", 24, "w", False),
                                          ("text", "Event", 400, "w", True)])
@@ -82,10 +85,13 @@ class MonitorPane(ChartControls, Pane):
             d = self.snapshot
             return (d["points"][-1], d["vram_total"], d["ram_total"], d["procs"]) if d else (None, 0, 0, [])
 
-        tips.add(self.t_vram, lambda e: cards.vram(*latest()[:2]))
-        tips.add(self.t_shared, lambda e: cards.shared(latest()[0], self.excess))
-        tips.add(self.t_ram, lambda e: cards.ram(latest()[0], latest()[2]))
-        tips.add(self.t_model, lambda e: cards.runners(latest()[0], readout.active_names(latest()[3])))
+        builtin = self.graphics.builtin
+        for key, provider in (("vram", lambda e: cards.vram(*latest()[:2], builtin)),
+                              ("shared", lambda e: cards.shared(latest()[0], self.excess, builtin)),
+                              ("ram", lambda e: cards.ram(latest()[0], latest()[2])),
+                              ("model", lambda e: cards.runners(latest()[0], readout.active_names(latest()[3])))):
+            if key in self.tiles:
+                tips.add(self.tiles[key], provider)
         tips.add(self.context, lambda e: cards.context(self.context.cget("text")))
 
         def segment(event):
@@ -95,7 +101,7 @@ class MonitorPane(ChartControls, Pane):
         tips.add(self.vram_bar, segment)
 
     def stats_text(self):
-        return readout.stats_line(self.snapshot, self.context.cget("text")) if self.snapshot else ""
+        return readout.stats_line(self.snapshot, self.context.cget("text"), self.graphics) if self.snapshot else ""
 
     def open_csv(self):
         path = self.snapshot["log_path"] if self.snapshot else ""
@@ -112,9 +118,9 @@ class MonitorPane(ChartControls, Pane):
         p, V, R = d["points"][-1], d["vram_total"], d["ram_total"]
         excess = readout.shared_excess(self.app.runner, p, d["procs"])
         self.excess = excess
-        level, head, detail = readout.status(p, V, R, excess)
+        level, head, detail = readout.status(p, V, R, excess, self.graphics)
         self.banner.set(getattr(theme, level.upper()), head, detail)
-        made = readout.tiles(p, V, R, excess, d["procs"])
+        made = readout.tiles(p, V, R, excess, d["procs"], self.graphics)
         for key, tile in self.tiles.items():
             tile.set(*made[key])
         usage = self.app.usage.snapshot()
@@ -133,7 +139,7 @@ class MonitorPane(ChartControls, Pane):
         fill(self.events, [((hms(e["t"]), EVENT_ICONS[e["kind"]][0], e["text"]), (e["kind"],))
                             for e in reversed(d["events"])])
         if not d["error"]:
-            self.foot.configure(text=f"{d['gpu']} · {readout.logging_to(d['log_path'])}")
+            self.foot.configure(text=f"{d['gpu'] + ' · ' if self.graphics.live else ''}{readout.logging_to(d['log_path'])}")
 
     def _draw_charts(self):
         d = self.snapshot
@@ -141,5 +147,5 @@ class MonitorPane(ChartControls, Pane):
             return
         now, interval = d["points"][-1]["t"], self.app.monitor.interval
         V, R = d["vram_total"], d["ram_total"]
-        self.c_gpu.update_data(d["points"], self.window, now, V, f"{fmt(V)} VRAM limit", interval)
+        self.c_gpu.update_data(d["points"], self.window, now, V, f"{fmt(V)} set aside" if self.graphics.builtin else f"{fmt(V)} VRAM limit", interval)
         self.c_ram.update_data(d["points"], self.window, now, R, cards.ram_limit(R), interval)

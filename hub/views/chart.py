@@ -6,7 +6,7 @@ from .. import theme
 from ..cards import fmt
 
 STEPS = [128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536]
-FONT = ("Segoe UI", 8)
+FONT = theme.FONT_TINY
 
 
 def axis_mb(v):
@@ -33,7 +33,7 @@ class Chart(tk.Frame):
             row.grid(row=i // 2, column=i % 2, sticky="w", padx=(0, 8))  # two per line saves height
             tk.Frame(row, bg=color, width=12, height=3).pack(side="left", padx=(0, 6))
             tk.Label(row, text=label, bg=theme.SURFACE, fg=theme.INK_2, font=FONT).pack(side="left")
-            value = tk.Label(row, text="-", bg=theme.SURFACE, fg=theme.INK, font=("Segoe UI", 8, "bold"))
+            value = tk.Label(row, text="-", bg=theme.SURFACE, fg=theme.INK, font=theme.FONT_TINY_BOLD)
             value.pack(side="left", padx=4)
             self.values.append(value)
         self.canvas = tk.Canvas(self, bg=theme.HEADER, highlightthickness=0, width=10, height=60)

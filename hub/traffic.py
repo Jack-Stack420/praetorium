@@ -324,7 +324,7 @@ class TrafficMonitor:
     """
 
     def __init__(self, llama_run=lambda: None, label=lambda name: (name, name), ollama_log=usage.OLLAMA_LOG,
-                 resolve=loaded_name, log_dir=LOG_DIR, interval=INTERVAL, since=None, callers=None):
+                 resolve=loaded_name, log_dir=LOG_DIR, interval=INTERVAL, since=None, callers=None, journal=None):
         self.llama_run, self.label, self.resolve = llama_run, label, resolve
         self.callers = callers or CallerTracker()
         self._ports = {"Ollama": ollama.PORT, "llama.cpp": None}
@@ -342,6 +342,7 @@ class TrafficMonitor:
         self._llama = None  # (Follower, LlamaLogParser)
         siblings = os.path.join(os.path.dirname(ollama_log), "server*.log")
         self._ollama = (Follower(ollama_log, siblings), OllamaLogParser())
+        self._journal = journal  # Linux: a journal.Follower, read besides the file
         self._ollama_read = False  # the first read only learns where things stand
         self._names = {}  # blob -> (name to show, model id)
         self._quit = threading.Event()
@@ -355,6 +356,8 @@ class TrafficMonitor:
         self._quit.set()
         if self._thread:
             self._thread.join(timeout=3)
+        if self._journal:
+            self._journal.stop()
 
     def _run(self):
         while not self._quit.is_set():
@@ -449,6 +452,8 @@ class TrafficMonitor:
     def _poll_ollama(self, now):
         follower, parser = self._ollama
         old, new, replaced = follower.read()
+        if self._journal and not (new or replaced):  # Ollama writes to one of the two
+            old, new, replaced = self._journal.read()
         first, self._ollama_read = not self._ollama_read, True
         live = None if first else now
         rows = [r for line in old for r in parser.feed(line, live)]
@@ -507,4 +512,4 @@ class TrafficMonitor:
             return {"rows": running[::-1] + [dict(r) for r in reversed(self.rows)], "version": self.version,
                     "totals": totals,
                     "llama_log": self.llama_log, "log_path": self.log_path,
-                    "log_error": self.log_error or self.callers.error}
+                    "log_error": self.log_error or self.callers.error or (self._journal and self._journal.problem)}
