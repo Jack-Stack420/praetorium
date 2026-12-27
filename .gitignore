@@ -9,3 +9,11 @@ profiles.json
 data/
 release/
 .venv-build/
+# Developer notes and drafts: kept outside this repo
+CLAUDE.md
+CLAUDE.local.md
+AGENTS.md
+HANDOFF.md
+docs/history.md
+design/
+promo/
