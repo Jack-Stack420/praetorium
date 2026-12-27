@@ -120,7 +120,8 @@ class WindowsSampler(Sampler):
         "ad_sh": r"\GPU Adapter Memory(*)\Shared Usage",
     }
 
-    def __init__(self):
+    def __init__(self, counters=None):
+        """`counters`: machine.Graphics.counters, for a PC with more than one graphics chip."""
         import psutil
         import win32pdh
         from .winperf import process_list
@@ -128,6 +129,7 @@ class WindowsSampler(Sampler):
         self.pdh, self.process_list = win32pdh, process_list
         self.fmt = getattr(win32pdh, "PDH_FMT_LARGE", 0x400)
         self.query, self.handles, self.built_at, self.llm_pids = None, {}, 0.0, set()
+        self.counters, self.mine = counters, None
 
     def _build(self):
         pdh = self.pdh
@@ -145,6 +147,17 @@ class WindowsSampler(Sampler):
             except Exception:
                 self.handles[key] = None
         self.built_at = time.time()
+        self.mine = self.counters() if self.counters else None  # a driver update gives the card new names
+
+    def _of_card(self, key):
+        """Bytes in use on the card shown (the only one, without `counters`). What each program uses is counted on all."""
+        values = self._array(key)
+        if self.mine:
+            own = [v for name, v in values.items() if name.lower().startswith(self.mine)]
+            if own:
+                return sum(own)
+            self.built_at = 0.0  # look it up again with the next sample
+        return max(values.values(), default=0)
 
     def _array(self, key):
         h = self.handles.get(key)
@@ -185,8 +198,7 @@ class WindowsSampler(Sampler):
                 pid = self._pid(inst)
                 if pid is not None:
                     total[pid] += val
-        ad_ded = max(self._array("ad_ded").values(), default=0)
-        ad_sh = max(self._array("ad_sh").values(), default=0)
+        ad_ded, ad_sh = self._of_card("ad_ded"), self._of_card("ad_sh")
 
         vm = ps.virtual_memory()
         rows = []
@@ -306,8 +318,11 @@ class Monitor:
                 self.sampler = self.sampler or LinuxSampler(self.graphics)
                 name, total = self.graphics.name, self.graphics.memory_mb[0]
             else:
-                self.sampler = self.sampler or WindowsSampler()
-                name, total = detect_gpu()
+                self.sampler = self.sampler or WindowsSampler(self.graphics and self.graphics.counters)
+                if self.graphics and self.graphics.memory_mb[0]:  # AMD
+                    name, total = self.graphics.name, self.graphics.memory_mb[0]
+                else:
+                    name, total = detect_gpu()
             self.gpu_name, self.vram_total = name or "GPU", total or self._unknown
         except ImportError as e:
             self.error = f"Missing package ({e.name}). " + say("Run:  pip install psutil pywin32",

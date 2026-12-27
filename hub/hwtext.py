@@ -482,12 +482,13 @@ def over_memory(p):
             f"{fmt(p.get('ram_avail'))} available{heat}")
 
 
-def over_graphics(g, vram_used, vram_total, name="VRAM"):
+def over_graphics(g, vram_used, vram_total, name="VRAM", absent=()):
     g = g or {}
     temp = DASH if g.get("temp") is None else f"{g['temp']} °C"
     power = DASH if g.get("power") is None else f"{g['power']:.0f} W"
     vram = f"{name} {fmt(vram_used)} of {fmt(vram_total)}" if vram_used is not None else f"{name} -"
-    return f"{pct(g.get('util'))} · {temp} · {power}", vram
+    said = (("util", pct(g.get("util"))), ("temp", temp), ("power", power))
+    return " · ".join(text for key, text in said if key not in absent), vram
 
 
 def over_disk(p, number):

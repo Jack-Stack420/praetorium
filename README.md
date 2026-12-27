@@ -32,8 +32,8 @@ say Yes when Windows asks. [What that does](#optional-temperatures-fans-and-driv
 - **Library**: the models on disk with their sizes and which profiles use them. Delete sends cached files to the Recycle
   Bin (never deletes for good) and asks Ollama to remove its own models.
 - **Hardware**: processor, memory, graphics, drives, network, motherboard and a specs page, with charts. GPU readings are
-  read only: NVIDIA cards on both systems, AMD graphics on Linux. Parts Praetorium can't read, or that the PC doesn't have, aren't
-  shown. On Windows, temperatures, fans and drive health need the optional sensor setup (below).
+  read only: NVIDIA and AMD, on both systems (AMD on Windows is new and not yet tried on a real card). Parts Praetorium can't read,
+  or that the PC doesn't have, aren't shown. On Windows, temperatures, fans and drive health need the optional sensor setup (below).
 - **Traffic**: one row per model request: tokens, speed, time, result, and which program sent it.
 - **Agents**: Claude Code and Codex sessions, runs and token counts, read from their own log files (metadata only, never
   prompt or reply text), with alerts for long or failed runs and Codex plan limits.
@@ -110,8 +110,13 @@ On Windows (for Linux see above):
 Windows:
 - Windows 11 (built and tested there; Windows 10 may work but is untested).
 - To run models: Ollama and/or llama.cpp (`llama-server` on the PATH).
-- For GPU readings: an NVIDIA card and driver. AMD and Intel graphics aren't supported on Windows yet: they are named on the
-  Specs page, without readings.
+- For GPU readings: an NVIDIA or AMD graphics card, or AMD graphics inside the processor, with its maker's normal driver. Nothing
+  else to install. Intel graphics are named on the Specs page, without readings.
+- **AMD on Windows is new and not yet tried on a real card**: it was tested with made-up readings only. What a card doesn't tell is
+  left out. If something looks wrong, `.\Praetorium.exe --graphics | Out-Host` in PowerShell prints what the driver and Windows
+  answer (no serial numbers, no program names), to put in a bug report.
+- With more than one, Praetorium shows one: a card before graphics inside the processor, then the one with the most memory. The
+  others are named on the Specs page.
 - For "Open chat" on llama.cpp models: Google Chrome (otherwise your default browser is used).
 
 ## Optional: temperatures, fans and drive health
@@ -155,6 +160,7 @@ On Ubuntu: `sudo apt install python3-tk python3-psutil python3-zstandard python3
 | `python hub.py --tray` | start hidden in the notification area |
 | `python hub.py --shortcut` | make a desktop shortcut (and replace an existing one in your Startup folder with one that starts in the tray) |
 | `python hub.py --selftest` | open the window and close it after about a second |
+| `python hub.py --graphics` | Windows: print what the graphics driver and Windows tell about the graphics, and end |
 
 `Praetorium.exe` takes the same words; in PowerShell, `.\Praetorium.exe --selftest | Out-Host` shows what it prints.
 
@@ -172,13 +178,15 @@ of files: `.\Praetorium.exe --cleanup | Out-Host` in PowerShell (from the source
 the only network traffic is to the model servers on 127.0.0.1.
 
 ## Safety
-- Hardware access is read only (NVML Get calls and the AMD driver's files on Linux; no fan, RGB, clock or power control).
+- Hardware access is read only (NVML Get calls; for AMD, the driver's files on Linux and its library's Get calls on Windows; Windows'
+  own graphics queries; no fan, RGB, clock or power control).
 - One model at a time; programs it didn't start are never stopped or killed.
 - Deleting a model asks first, with Cancel as the default, and cached files only go to the Recycle Bin.
 
 ## Tests
 Every test uses fake servers, fake readings and temporary folders; none loads a model.
 ```
+python tests\test_amdwin.py
 python tests\test_detect.py
 python tests\test_everyday.py
 python tests\test_history.py

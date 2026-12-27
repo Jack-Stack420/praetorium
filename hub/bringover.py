@@ -11,7 +11,7 @@ import threading
 from . import olddata, where
 
 TITLE = "Praetorium"
-PRINTING = ("--cleanup", "--history", "--library")  # they show something and end: nothing is moved for them
+PRINTING = ("--cleanup", "--history", "--library", "--graphics")  # they show something and end: nothing is moved for them
 
 
 def date(t):

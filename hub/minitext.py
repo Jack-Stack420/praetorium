@@ -31,10 +31,11 @@ def size_pair(used_mb, total_mb, colour, c):
 
 
 def build(cpu_temp, cpu_load, gpu_temp, gpu_load, ram, vram, overflow, model, settings, c=CLASSIC,
-          with_gpu=True, memory_name="VRAM"):
+          with_gpu=True, memory_name="VRAM", absent=()):
     """ram, vram: (used MB, total MB) or None. model: (text, "ready" | "busy" | "off"). c: looks.mini()'s colours."""
     rows = [("CPU", [temp(cpu_temp, settings.get("cpu_alert_temp_c"), c["CPU"], c), load(cpu_load, c["CPU"], c)]),
-            ("GPU", [temp(gpu_temp, settings.get("gpu_alert_temp_c"), c["GPU"], c), load(gpu_load, c["GPU"], c)]),
+            ("GPU", [*([] if "temp" in absent else [temp(gpu_temp, settings.get("gpu_alert_temp_c"), c["GPU"], c)]),
+                     *([] if "util" in absent else [load(gpu_load, c["GPU"], c)])]),
             ("RAM", [size_pair(*(ram or (None, None)), c["INK"], c)]),
             (memory_name, [size_pair(*(vram or (None, None)), c["AMBER"] if overflow else c["INK"], c)])]
     if not with_gpu:
@@ -68,4 +69,4 @@ def lines(core):
     overflow = bool(point) and not graphics.builtin and readout.shared_excess(core.runner, point, procs) > OVERFLOW_MB
     return build(temps["cpu"][0], h.get("cpu"), temps.get("gpu", (None,))[0], g.get("util"), ram, vram, overflow,
                  model_line(core), core.settings, looks.mini(core.settings.get("color", "Classic")),
-                 graphics.live, graphics.short_memory_name)
+                 graphics.live, graphics.short_memory_name, graphics.absent)

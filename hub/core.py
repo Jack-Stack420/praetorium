@@ -619,7 +619,7 @@ class HubCore:
         found = {"cpu": (cpu, cpu is not None and 0 < s["cpu_alert_temp_c"] <= cpu, tip("Processor", cpu, cpu_why)),
                  "gpu": (gpu, gpu is not None and 0 < s["gpu_alert_temp_c"] <= gpu,
                          tip("Graphics" if self.machine.graphics.builtin else "Graphics card", gpu, "not read"))}
-        return found if self.machine.graphics.live else {"cpu": found["cpu"]}
+        return found if self.machine.graphics.live and "temp" not in self.machine.graphics.absent else {"cpu": found["cpu"]}
 
     # ---- the mini panel
     def start_mini(self, panel=None):

@@ -141,7 +141,7 @@ class OverviewTab(SubTab):
             used = memory["points"][-1]["gd"] if memory["points"] else None
             g = gpu["latest"]
             t["gpu"].set((g or {}).get("name") or hwtext.GPU_NAME,
-                         hwtext.over_graphics(g, used, memory["vram_total"], self.graphics.short_memory_name),
+                         hwtext.over_graphics(g, used, memory["vram_total"], self.graphics.short_memory_name, self.graphics.absent),
                          gpu["points"], window, [("util", theme.TAB_COLORS["GPU"])], 100)
         for number in self.shown:
             letters = p["disks"].get(number, [])

@@ -202,6 +202,8 @@ def gpu_detail(key, maker="NVIDIA", builtin=False):
     if key == "card" and builtin:
         return ("Graphics chip", "The driver, and its memory. It is part of the processor and has no memory of its own: some "
                                  "system RAM is set aside for it, and it borrows more when it needs it.", None)
+    if key == "card" and maker == "AMD" and not LINUX:
+        return "Card", "The AMD driver version, and the card's memory.", None
     return {"fans": ("Fans", "Each fan's speed as a share of its top speed, and in turns a minute. 0 at idle is "
                              "normal: the fans stop while the card is cool. Read only; Praetorium never sets them."),
             "clocks": ("Clocks", "The core and memory clocks now, against the most the card allows. Below the "

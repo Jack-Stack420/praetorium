@@ -8,6 +8,7 @@
 
 The packaged Praetorium.exe (tools\\build-exe.py) takes the same words, and as it has no `python -m`:
 --cleanup [--delete], --history DATE | --last 7, --library   what hub.cleanup, hub.history and hub.library print
+--graphics   what AMD's driver and Windows say about the graphics chips (hub.amdwin), for a report about wrong readings
 Add  | Out-Host  in PowerShell to see what it prints. Its --selftest also checks that the package is complete.
 """
 import sys
@@ -39,6 +40,9 @@ def main(argv):
     elif "--library" in argv:
         from hub import library
         print(library.listing(library.scan()))
+    elif "--graphics" in argv and not LINUX:
+        from hub import amdwin
+        print(amdwin.report())
     else:
         from hub.app import run
         return run(selftest="--selftest" in argv, hidden="--tray" in argv)

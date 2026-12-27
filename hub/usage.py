@@ -23,7 +23,7 @@ OLLAMA_START = 'msg="starting llama-server"'  # one per model load, with the --m
 LOAD_LINES = ("buffer size", "llama_context:", "n_slots", "load_hparams:", "mtmd_backends:")
 # e.g. "load_tensors:      Vulkan0 model buffer size =  3161.70 MiB" (or CUDA0, ROCm0, ...).
 # CPU and *_Host buffers are not VRAM.
-BUFFER = re.compile(r"(\w+):\s+(?!CPU|Host\b|\w+_Host\b)\w+\s+(model|KV|compute) buffer size\s*=\s*([\d.]+) MiB")
+BUFFER = re.compile(r"(\w+):\s+(?!CPU|Host\b|\w+_Host\b)(\w+)\s+(model|KV|compute) buffer size\s*=\s*([\d.]+) MiB")
 MMPROJ_SIZE = re.compile(r"load_hparams:\s+model size:\s*([\d.]+) MiB")  # the image-input add-on
 MMPROJ_BACKEND = re.compile(r"mtmd_backends: using (\w+) backend")
 NEW_CONTEXT = "llama_context: constructing llama_context"
@@ -47,16 +47,17 @@ def parse_buffers(lines):
     """VRAM llama-server said it allocated, in MB: weights, context (all KV caches), working (compute
     buffers) and vision (image input: mmproj weights + its compute buffer). Also ctx (context size in
     tokens) and slot_ctx (the most one conversation can use). None if the lines don't say."""
-    weights = context = working = vision_work = mmproj = 0.0
+    context = working = vision_work = mmproj = 0.0
+    weights = {}  # graphics card (Vulkan0, ROCm1, ...) -> MB: a model may be split over several
     ctx = slot_ctx = None
     mmproj_on_gpu = False
     for line in lines:
         if m := BUFFER.search(line):
-            source, kind, size = m[1], m[2], float(m[3])
+            source, device, kind, size = m[1], m[2], m[3], float(m[4])
             if source.startswith(("mtmd", "clip")):
                 vision_work += size
             elif kind == "model":
-                weights = size
+                weights[device] = size
             elif kind == "KV":
                 context += size
             else:
@@ -73,7 +74,7 @@ def parse_buffers(lines):
             mmproj_on_gpu = m[1] != "CPU"
     if not weights:
         return None
-    return {"weights": weights, "context": context, "working": working,
+    return {"weights": sum(weights.values()), "context": context, "working": working,
             "vision": (mmproj if mmproj_on_gpu else 0) + vision_work,
             "ctx": ctx, "slot_ctx": slot_ctx or ctx}
 

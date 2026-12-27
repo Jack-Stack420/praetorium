@@ -17,6 +17,9 @@ NO_GPU = Machine(False, Graphics(NONE))
 INTEL_LAPTOP = Machine(True, unsupported([("Intel", "Intel Demo Graphics")]))
 BUILTIN = Machine(True, Graphics(name="AMD Demo Graphics", maker="AMD", builtin=True, absent=("reasons", "limit", "fan", "mem"),
                                  memory_mb=(2048, 12288)))
+AMD_CARD = Machine(False, Graphics(name="AMD Demo RX", maker="AMD", absent=("reasons", "limit"), memory_mb=(16384, 16000)))
+AMD_LITTLE = Machine(False, Graphics(name="AMD Demo HD", maker="AMD", absent=("reasons", "limit", "temp", "power", "fan", "slow_temp"),
+                                     memory_mb=(2048, 16000)))
 tearDownModule = test_looks.tearDownModule
 GPU_WORDS = re.compile(r"\bGPU\b|VRAM|Graphics|NVIDIA", re.I)
 
@@ -90,6 +93,29 @@ class Pages(test_looks.Window):
 
         self.pages(app, check)
 
+    def test_an_amd_card(self):
+        app = self.on(AMD_CARD)
+
+        def check(tab, sub, said):
+            if tab == "Models":
+                self.assertIn("GPU VRAM", said)
+            if sub == "Graphics":
+                self.assertFalse([w for w in said if "NVIDIA" in w or "Why slower" in w])
+
+        self.pages(app, check)
+        golden.show(app, "Hardware", "Graphics")
+        self.assertEqual(len(app.tabs["Hardware"][1][0].subs["Graphics"].charts), 4)
+
+    def test_a_card_that_tells_little_has_no_empty_places(self):
+        app = self.on(AMD_LITTLE)
+        self.pages(app, lambda tab, sub, said: None)
+        golden.show(app, "Hardware", "Graphics")
+        pane = app.tabs["Hardware"][1][0].subs["Graphics"]
+        self.assertEqual((list(pane.tiles), list(pane.charts)), (["gfx", "mem", "util"], ["Clocks (MHz)", "Load"]))
+        self.assertEqual(list(app.core.tray_temps()), ["cpu"])
+        golden.show(app, SETTINGS)
+        self.assertNotIn("gpu_alert_temp_c", app.tabs[SETTINGS][1][0].vars)
+
     def test_models_page_without_graphics(self):
         app = self.on(NO_GPU)
         for layout in looks.LAYOUTS:
@@ -118,14 +144,15 @@ class Windows(unittest.TestCase):
     """What Windows lists, made up."""
 
     def test_nvidia_is_as_before(self):
-        found = windows_graphics(lambda: self.fail("not asked"), nvml=__file__)
+        found = windows_graphics(lambda: self.fail("not asked"), nvml=__file__, running=list)
+        self.assertEqual(found, Graphics(maker="NVIDIA"))
         self.assertEqual((found.live, found.absent, found.memory_name, found.reader), (True, (), "GPU VRAM", None))
 
     def test_the_others(self):
-        self.assertEqual(windows_graphics(lambda: [], nvml="none").state, NONE)
-        amd = windows_graphics(lambda: [("AMD", "AMD Demo"), ("Intel", "Intel Demo")], nvml="none")
+        self.assertEqual(windows_graphics(lambda: [], nvml="none", running=list).state, NONE)
+        amd = windows_graphics(lambda: [("AMD", "AMD Demo"), ("Intel", "Intel Demo")], nvml="none", running=list)
         self.assertEqual((amd.state, amd.name, amd.others), (UNSUPPORTED, "AMD Demo", ["Intel Demo"]))
-        self.assertTrue(windows_graphics(lambda: [("NVIDIA", "Demo")], nvml="none").live)  # the page says what is wrong
+        self.assertTrue(windows_graphics(lambda: [("NVIDIA", "Demo")], nvml="none", running=list).live)  # the page says what is wrong
 
 
 class Texts(unittest.TestCase):

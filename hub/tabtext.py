@@ -14,6 +14,11 @@ from .system import say
 
 
 # ---- GPU
+def can_not_alert(absent):
+    """A chip that tells neither its temperature nor why it is slow has nothing to warn about."""
+    return "temp" in absent and "reasons" in absent
+
+
 def gpu_status(d, alert, absent=()):
     """("critical" | "waiting" | "serious" | "warning" | "good", headline, detail) for the banner.
     `d` is GpuMonitor.data(), `alert` its GpuAlert (a temperature of 0 means that rule is off),
@@ -31,7 +36,7 @@ def gpu_status(d, alert, absent=()):
     missing = [GPU_LABELS[k] for k, v in p.items() if v is None and k in GPU_LABELS and k not in absent]
     if missing:
         return "warning", "Some readings failed.", "Not reported: " + ", ".join(missing) + "."
-    return "good", "GPU OK.", cards.gpu_alert_text(alert)
+    return "good", "GPU OK.", "" if can_not_alert(absent) else cards.gpu_alert_text(alert)
 
 
 def gpu_foot(d):
@@ -61,7 +66,7 @@ def _mhz(value):
 
 def gpu_memory(d):
     """"8 GB VRAM"; for one inside the processor whose memory it really is. `d` is its details()."""
-    own = f"{d['vram'] / 1024 ** 3:.0f} GB"
+    own = f"{d['vram'] / 1024 ** 3:.0f} GB" if d["vram"] >= 1024 ** 3 else f"{d['vram'] / 1024 ** 2:.0f} MB"
     if not d.get("builtin"):
         return f"{own} VRAM"
     more = f", up to {d['shared'] / 1024 ** 3:.0f} GB more when needed" if d.get("shared") else ""
@@ -318,7 +323,7 @@ def groups(machine):
     """GROUPS without what this computer (machine.Machine) can't warn about."""
     out = []
     for heading, color, fields in GROUPS:
-        if heading == "GPU alert" and not machine.graphics.live:
+        if heading == "GPU alert" and (not machine.graphics.live or can_not_alert(machine.graphics.absent)):
             continue
         out.append((heading, color, [f for f in fields if f[0] != "fan_stop_alert_seconds" or not machine.fans_rest]))
     return out

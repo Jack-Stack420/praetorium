@@ -67,15 +67,17 @@ class GpuPane(ChartControls, Pane):
 
         charts = tk.Frame(body, bg=theme.SURFACE)
         charts.grid(row=4, column=0, sticky="nsew")
-        self.charts = [
-            _chart(charts, "Temperature", [("temp", "Core", theme.TAB_COLORS["GPU"], True)], " °C"),
-            _chart(charts, "Power", [("power", "Whole processor" if graphics.builtin else "Board power", theme.AMBER, True)], " W"),
-            # the axis is narrow: "7000 MHz" would not fit, so the unit is in the title
-            _chart(charts, "Clocks (MHz)", [("gfx", "Core", theme.AMBER, False), *([] if "mem" in absent else [("mem", "Memory", theme.SAND, False)])],
-                   " MHz", axis_unit=""),
-            _chart(charts, "Load", [("util", "Utilisation", theme.PINK, True), *([] if "fan" in absent else [("fan", "Fan", theme.INK_2, False)])], "%"),
-        ]
-        for i, chart in enumerate(self.charts):
+        self.charts = {}  # title -> chart; without one that would stay empty
+        for title, series, unit, axis_unit in (
+                ("Temperature", [("temp", "Core", theme.TAB_COLORS["GPU"], True)], " °C", None),
+                ("Power", [("power", "Whole processor" if graphics.builtin else "Board power", theme.AMBER, True)], " W", None),
+                # the axis is narrow: "7000 MHz" would not fit, so the unit is in the title
+                ("Clocks (MHz)", [("gfx", "Core", theme.AMBER, False), ("mem", "Memory", theme.SAND, False)], " MHz", ""),
+                ("Load", [("util", "Utilisation", theme.PINK, True), ("fan", "Fan", theme.INK_2, False)], "%", None)):
+            series = [s for s in series if s[0] not in absent]
+            if series:
+                self.charts[title] = _chart(charts, title, series, unit, axis_unit)
+        for i, chart in enumerate(self.charts.values()):
             chart.grid(row=i // 2, column=i % 2, sticky="nsew", padx=(0 if i % 2 == 0 else 10, 0),
                        pady=(0 if i < 2 else 8, 0))
         for i in (0, 1):
@@ -130,7 +132,8 @@ class GpuPane(ChartControls, Pane):
         now, interval = d["points"][-1]["t"], self.app.gpu.interval
         hot = self.app.gpu.alert.temp
         limit = d["points"][-1]["limit"]
-        caps = [(hot or None, f"{hot:g} °C alert" if hot else ""), (limit, f"{limit:.0f} W limit" if limit else ""),
-                (None, ""), (100, "")]
-        for chart, (cap, label) in zip(self.charts, caps):
+        caps = {"Temperature": (hot or None, f"{hot:g} °C alert" if hot else ""),
+                "Power": (limit, f"{limit:.0f} W limit" if limit else ""), "Load": (100, "")}
+        for title, chart in self.charts.items():
+            cap, label = caps.get(title, (None, ""))
             chart.update_data(d["points"], self.window, now, cap, label, interval)

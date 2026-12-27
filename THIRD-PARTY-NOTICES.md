@@ -34,6 +34,7 @@ Python's own standard library (Tkinter, `compression.zstd`, ...) comes with Pyth
 | llama.cpp (`llama-server`) | running GGUF models | MIT | https://github.com/ggml-org/llama.cpp |
 | Ollama | running Ollama models | MIT | https://ollama.com |
 | NVIDIA driver (`nvml.dll`) | GPU readings, read only | NVIDIA's driver licence | comes with the NVIDIA driver |
+| AMD driver (`atiadlxx.dll`) | GPU readings on Windows, read only | AMD's driver licence | comes with the AMD driver |
 | Google Chrome | the "Open chat" window (else your default browser) | Google's terms | https://www.google.com/chrome/ |
 | LibreHardwareMonitor library (`LibreHardwareMonitorLib.dll` and the DLLs that come with it: HidSharp, BlackSharp.Core, RAMSPDToolkit-NDD, DiskInfoToolkit, System.*) | CPU, board, memory and drive temperatures, fans, drive health | MPL-2.0 (the library); its bundled DLLs under their own licences (Apache-2.0, MIT and others) | https://github.com/LibreHardwareMonitor/LibreHardwareMonitor |
 | PawnIO driver | the driver LibreHardwareMonitor reads the chips through | its own terms | https://pawnio.eu/ |

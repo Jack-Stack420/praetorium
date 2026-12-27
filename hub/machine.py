@@ -7,8 +7,11 @@ graphics.state is
                  says why (graphics.why)
     NONE         no graphics chip: those parts are left out
 
-What can be read: NVIDIA (gpu.Nvml, Windows and Linux) and AMD on Linux (amdgpu.AmdGpu). A reader for more, such as AMD
-on Windows, is a class with the methods of gpu.Nvml, handed out here as graphics.reader.
+What can be read: NVIDIA (gpu.Nvml, Windows and Linux) and AMD (amdgpu.AmdGpu on Linux, amdwin.AmdGpu on Windows). A reader
+for more is a class with the methods of gpu.Nvml, handed out here as graphics.reader.
+
+With more than one graphics chip one is shown, the others are named on the Specs page: a card of its own before the
+processor's graphics; of an NVIDIA and an AMD card the one with more memory, NVIDIA if they are equal.
 """
 import ctypes
 import glob
@@ -33,7 +36,8 @@ class Graphics:
     absent: tuple = ()  # readings this chip never gives, as named in gpu.Nvml.read()
     others: list = field(default_factory=list)  # names of further graphics chips
     reader: object = None  # makes the object GpuMonitor reads from; None: gpu.Nvml
-    memory_mb: tuple = (0, 0)  # Linux: its own memory, and the system RAM it may use
+    memory_mb: tuple = (0, 0)  # its own memory, and the system RAM it may use; (0, 0) for NVIDIA on Windows (nvidia-smi says)
+    counters: object = None  # Windows: gives how its memory counters' names begin; None: there is only this one
     tells_shared: bool = True  # how much system RAM it uses can be read
 
     @property
@@ -74,6 +78,8 @@ def unsupported(cards):
     maker, name = cards[0]
     if maker == "NVIDIA":
         why = "NVIDIA's own driver isn't installed or doesn't answer, so there are no live readings."
+    elif maker == "AMD" and not LINUX:
+        why = "AMD's own driver isn't installed or doesn't answer, so there are no live readings."
     elif maker in ("AMD", "Intel"):
         why = f"Live readings of this {maker} graphics chip aren't supported " + ("here yet." if LINUX else "on Windows yet.")
     else:
@@ -108,10 +114,65 @@ def _windows_cards():
     return found
 
 
-def windows_graphics(cards=_windows_cards, nvml=None):
-    """An NVIDIA driver (its nvml.dll) is all that counts: everything is then as it always was."""
+def windows_amd(cards, reader=None):
+    """The Graphics of the AMD chip to show, of `cards` ([wingpu.Card]); None if none of them can be read."""
+    from . import amdwin, wingpu
+    from .gpu import GpuError
+    make, found = reader or amdwin.AmdGpu, []
+    try:
+        for card in cards:
+            if card.vendor == wingpu.AMD:
+                try:
+                    found.append(make(card.place, card.name))
+                except GpuError:
+                    pass
+        usable = [gpu for gpu in found if gpu.find_absent()]
+        if not usable:
+            return None
+        best = min(usable, key=lambda gpu: (gpu.builtin, -gpu.total))
+        place, name, absent, builtin = best.place, best.name, best.absent, best.builtin
+        return Graphics(LIVE, name, "AMD", builtin, absent=absent, others=[c.name for c in cards if c.place != place],
+                        reader=lambda: make(place, name, absent, builtin), counters=lambda: wingpu.counter_of(place),
+                        memory_mb=(best.total // 1024 ** 2, best.shared_total // 1024 ** 2))
+    finally:
+        for gpu in found:
+            gpu.close()
+
+
+def _windows_nvidia(amd, cards, nvml):
+    """NVIDIA's Graphics in a PC that has AMD graphics too; None if its card doesn't answer (nvml.dll can be left over from
+    an earlier card) or the AMD card has more memory. `amd` may be None: there is one, but it can't be read."""
+    from . import gpu, wingpu
+    mine = [card for card in cards if card.vendor == wingpu.NVIDIA]
+    if not mine:
+        return None
+    try:
+        device = (nvml or gpu.Nvml)()
+    except gpu.GpuError:
+        return None if amd else Graphics(maker="NVIDIA")
+    try:
+        memory = (device.details()["vram"] or 0) // 1024 ** 2
+    finally:
+        device.close()
+    if amd and not amd.builtin and amd.memory_mb[0] > max(memory, mine[0].memory // 1024 ** 2):
+        return None
+    return Graphics(maker="NVIDIA", others=[card.name for card in cards if card is not mine[0]],
+                    counters=(lambda: wingpu.counter_of(mine[0].place)) if len(mine) == 1 else None)
+
+
+def windows_graphics(cards=_windows_cards, nvml=None, running=None, amd_reader=None, nvidia_reader=None):
+    """Without AMD graphics an NVIDIA driver (its nvml.dll) is all that counts: everything is then as it always was."""
+    from . import amdwin, wingpu
     from .gpu import DLL
-    if os.path.exists(nvml or DLL):
+    there = os.path.exists(nvml or DLL)
+    chips = (running or wingpu.cards)()
+    if any(card.vendor == wingpu.AMD for card in chips):
+        amd = amdwin.patient(lambda: windows_amd(chips, amd_reader))
+        found = _windows_nvidia(amd, chips, nvidia_reader) if there else None
+        if found or amd:
+            return found or amd
+        there = there and any(card.vendor == wingpu.NVIDIA for card in chips)
+    if there:
         return Graphics(maker="NVIDIA")
     found = cards()
     if any(maker == "NVIDIA" for maker, _ in found):  # its driver is missing: the Graphics page says so
@@ -165,9 +226,12 @@ def pci_name(vendor, device, revision="", maker="", amd="/usr/share/libdrm/amdgp
 
 
 def linux_graphics(sys_dir="/sys", nvml=None, proc="/proc"):
-    """NVIDIA first (a card of its own), then AMD's own cards, then the graphics part of an AMD processor."""
+    """NVIDIA first (a card of its own) unless an AMD card has more memory, then AMD's own cards, then the graphics part of
+    an AMD processor."""
     from . import amdgpu, gpu
     cards = pci_cards(sys_dir)
+    amd = [amdgpu.AmdGpu(folder, name) for maker, name, folder in cards if maker == "AMD" and amdgpu.readable(folder)]
+    amd_memory = max(((d.total or 0) // 1024 ** 2 for d in amd if not d.builtin), default=0)
 
     def others(folder):
         return [name for _, name, path in cards if path != folder]
@@ -183,11 +247,12 @@ def linux_graphics(sys_dir="/sys", nvml=None, proc="/proc"):
             try:
                 found.memory_mb = ((device.details()["vram"] or 0) // 1024 ** 2, 0)
                 now = device.read()
-                found.absent = tuple(k for k in ("fan", "power") if now[k] is None)  # as on most laptops
+                # as on most laptops; or the page would call them failed for ever
+                found.absent = tuple(k for k in ("fan", "power", "limit", "slow_temp") if now[k] is None)
             finally:
                 device.close()
-            return found
-    amd = [amdgpu.AmdGpu(folder, name) for maker, name, folder in cards if maker == "AMD" and amdgpu.readable(folder)]
+            if amd_memory <= found.memory_mb[0] or not found.memory_mb[0]:
+                return found
     if amd:
         device = min(amd, key=lambda d: (d.builtin, -(d.total or 0)))
         if device.builtin and device.name == "AMD graphics":

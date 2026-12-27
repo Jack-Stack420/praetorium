@@ -49,7 +49,7 @@ class FakeNvml:
     name = "NVIDIA Demo 4070"
 
     def read(self):
-        return {"temp": 50, "power": 60.0, "fan": None}
+        return {"temp": 50, "power": 60.0, "fan": None, "limit": None, "slow_temp": 95}
 
     def details(self):
         return {"vram": 8 * GB}
@@ -123,7 +123,13 @@ class Detect(Computer):
         self.amd(True)
         found = self.graphics(FakeNvml)
         self.assertEqual((found.state, found.name, found.maker, found.builtin), (LIVE, FakeNvml.name, "NVIDIA", False))
-        self.assertEqual((found.absent, len(found.others), found.tells_shared), (("fan",), 1, False))
+        self.assertEqual((found.absent, len(found.others), found.tells_shared), (("fan", "limit"), 1, False))
+
+    def test_an_amd_card_with_more_memory_goes_first(self):
+        self.card("0x10de")
+        self.amd(False)  # 16 GB, the NVIDIA one has 8
+        found = self.graphics(FakeNvml)
+        self.assertEqual((found.maker, found.memory_mb[0], len(found.others)), ("AMD", 16384, 1))
 
     def test_nvidia_without_its_driver_says_so(self):
         self.card("0x10de")

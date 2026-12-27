@@ -10,7 +10,7 @@ import tempfile
 from .system import LINUX
 from .where import CODE, DATA, FROZEN, ROOT, writable
 
-MODULES = ("hub.minipanel", "hub.recyclebin", "hub.removal", "hub.cleanup", "hub.history", "hub.shortcut", "hub.specs",
+MODULES = ("hub.amdwin", "hub.wingpu", "hub.minipanel", "hub.recyclebin", "hub.removal", "hub.cleanup", "hub.history", "hub.shortcut", "hub.specs",
            "hub.sensorsetup", "hub.olddata", "hub.bringover", "hub.instance", "hub.tray", "hub.winperf", "hub.zst", "compression.zstd", "psutil", "pythoncom", "win32pdh", "win32com.client",
            "win32com.server.exception", "win32com.server.policy", "win32com.shell.shell", "win32com.propsys.propsys")
 LINUX_MODULES = ("hub.amdgpu", "hub.autostart", "hub.cleanup", "hub.gnomekeys", "hub.history", "hub.hwmon", "hub.installed", "hub.journal",
