@@ -6,7 +6,7 @@ and Codex usage, and watches temperatures, fans and drives. Everything stays on 
 
 ## Install
 On Ubuntu: [Install on Linux](#install-on-linux). On Windows:
-1. Download **`Praetorium-0.11.0-windows.zip`** from the
+1. Download **`Praetorium-0.12.0-windows.zip`** from the
    **[Releases page](https://github.com/Jack-Stack420/praetorium/releases/latest)**.
 2. Right-click the zip > **Extract All** > **Extract**.
 3. In the folder that opens, double-click **`Praetorium.exe`**. Done: no Python, no installer.
@@ -32,7 +32,7 @@ say Yes when Windows asks. [What that does](#optional-temperatures-fans-and-driv
 - **Library**: the models on disk with their sizes and which profiles use them. Delete sends cached files to the Recycle
   Bin (never deletes for good) and asks Ollama to remove its own models.
 - **Hardware**: processor, memory, graphics, drives, network, motherboard and a specs page, with charts. GPU readings are
-  read only: NVIDIA and AMD, on both systems (AMD on Windows is new and not yet tried on a real card). Parts Praetorium can't read,
+  read only: NVIDIA and AMD, on both systems (AMD on Windows is new and not yet tried on a real card: [testers welcome](#amd-testers-welcome)). Parts Praetorium can't read,
   or that the PC doesn't have, aren't shown. On Windows, temperatures, fans and drive health need the optional sensor setup (below).
 - **Traffic**: one row per model request: tokens, speed, time, result, and which program sent it.
 - **Agents**: Claude Code and Codex sessions, runs and token counts, read from their own log files (metadata only, never
@@ -52,7 +52,7 @@ say Yes when Windows asks. [What that does](#optional-temperatures-fans-and-driv
 
 ## Install on Linux
 For Ubuntu 24.04 or newer with its normal (GNOME) desktop.
-1. Get **`Praetorium-0.11.0-linux.deb`** from the [Releases page](https://github.com/Jack-Stack420/praetorium/releases/latest).
+1. Get **`Praetorium-0.12.0-linux.deb`** from the [Releases page](https://github.com/Jack-Stack420/praetorium/releases/latest).
 2. Double-click the file, then click **Install** in the window that opens and type your password. Ubuntu may warn that the file isn't
    from its own store, and it fetches the few standard packages Praetorium needs, so be online.
 3. Press the **Super** (Windows) key, type **Praetorium** and open it. Right-click its icon there to pin it to the dock.
@@ -60,7 +60,7 @@ For Ubuntu 24.04 or newer with its normal (GNOME) desktop.
 App Center shows no icon and "License: unknown" for every `.deb` opened this way; Praetorium's licence is MIT.
 
 If double-clicking opens something else: right-click the file > **Open With** > **App Center**. Or in a terminal, in the file's folder:
-`sudo apt install ./Praetorium-0.11.0-linux.deb`
+`sudo apt install ./Praetorium-0.12.0-linux.deb`
 
 - **Closing the window** hides it to the icon in the top bar; **Quit** is in that icon's menu.
 - **Start at login** and **Mini panel key Ctrl+Alt+M** are buttons at the bottom of the gear button's page, both off at first. If a copy
@@ -80,7 +80,8 @@ If double-clicking opens something else: right-click the file > **Open With** > 
 - Intel graphics: named on the Specs page, but no readings. NVIDIA (with its driver) and AMD graphics have them.
 - The mini panel's key on desktops other than GNOME.
 
-Tried on one laptop with AMD graphics; NVIDIA on Linux is untested on a real card.
+Tried on one laptop with AMD graphics inside its processor. **NVIDIA on Linux hasn't been tried on a real Linux desktop yet**, nor has a
+separate AMD card. If you have one, please [say how it went](https://github.com/Jack-Stack420/praetorium/issues).
 
 ## Good to know
 On Windows (for Linux see above):
@@ -100,7 +101,7 @@ On Windows (for Linux see above):
   changed or deleted; once you see your history in the new version you can delete it.
 - **Smart App Control** (Windows 11), if it is on, may block programs that aren't code signed, with no "Run anyway". Then run
   Praetorium from the source (below).
-- **Checking the download**: `Get-FileHash .\Praetorium-0.11.0-windows.zip` in PowerShell shows the SHA256, which should match
+- **Checking the download**: `Get-FileHash .\Praetorium-0.12.0-windows.zip` in PowerShell shows the SHA256, which should match
   the release page.
 - **Uninstalling**: turn **Start with Windows** off, quit, and delete the program's folder, the desktop icon, and
   `%LOCALAPPDATA%\Praetorium` (your settings and history: keep it if you may come back; paste that into Explorer's address bar to
@@ -113,11 +114,20 @@ Windows:
 - For GPU readings: an NVIDIA or AMD graphics card, or AMD graphics inside the processor, with its maker's normal driver. Nothing
   else to install. Intel graphics are named on the Specs page, without readings.
 - **AMD on Windows is new and not yet tried on a real card**: it was tested with made-up readings only. What a card doesn't tell is
-  left out. If something looks wrong, `.\Praetorium.exe --graphics | Out-Host` in PowerShell prints what the driver and Windows
-  answer (no serial numbers, no program names), to put in a bug report.
+  left out. [How to help](#amd-testers-welcome).
 - With more than one, Praetorium shows one: a card before graphics inside the processor, then the one with the most memory. The
   others are named on the Specs page.
 - For "Open chat" on llama.cpp models: Google Chrome (otherwise your default browser is used).
+
+## AMD testers welcome
+AMD graphics on Windows were built without an AMD card at hand, so a report helps a lot, also a short "it all works". Praetorium only
+reads from the card and never changes a setting.
+1. Open **Hardware > Graphics** and compare it with Task Manager (**Performance > GPU**) or AMD's own app: the name, load, temperature, fan,
+   power, clocks and memory. Small differences are normal. Does something show 0 or a wild number, or is it missing?
+2. In PowerShell, in Praetorium's folder, run `.\Praetorium.exe --graphics | Out-Host`. It prints what the driver and Windows answer, without
+   serial numbers or program names.
+3. [Open an issue](https://github.com/Jack-Stack420/praetorium/issues) (it is public and needs a free GitHub account) with your card, your
+   Windows version, what was right or wrong, and what step 2 printed. A screenshot of the Graphics page helps too.
 
 ## Optional: temperatures, fans and drive health
 Only on Windows; on Linux they need no setup.
